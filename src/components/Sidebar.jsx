@@ -88,6 +88,15 @@ const GROUPS = [
     ],
   },
   {
+    title: "LIS System",
+    links: [
+      { href: "/lis", label: "LIS Setup" },
+      { href: "/lis/journal", label: "LIS Journal" },
+      { href: "/lis/history", label: "LIS History" },
+      { href: "/lis/manual", label: "LIS Manual" },
+    ],
+  },
+  {
     title: "LQE System",
     links: [
       { href: "/lqe", label: "LQE Setup" },
@@ -278,10 +287,11 @@ export default function Sidebar() {
             const isAmsGroup = group.title === "AMS System";
             const isLayersGroup = group.title === "Layers System";
             const isAmdGroup = group.title === "AMD System";
+            const isLisGroup = group.title === "LIS System";
 
             const isSystemGroup =
               isOracle || isResearch || isIct || isTs || isSldGroup || isAidmGroup || isCrimGroup || isSmcGroup || isLqeGroup ||
-              isFwtGroup || isApxGroup || isCrtGroup || isAdsGroup || isAmsGroup || isLayersGroup || isAmdGroup;
+              isFwtGroup || isApxGroup || isCrtGroup || isAdsGroup || isAmsGroup || isLayersGroup || isAmdGroup || isLisGroup;
 
             return (
               <div key={group.title}>
@@ -319,6 +329,8 @@ export default function Sidebar() {
                       ? "text-purple-400"
                       : isAmdGroup
                       ? "text-blue-400"
+                      : isLisGroup
+                      ? "text-rose-400"
                       : "text-gray-500"
                   }`}
                 >
@@ -357,6 +369,8 @@ export default function Sidebar() {
                         ? "pl-2 border-l-2 border-red-800/60 ml-2"
                         : isLayersGroup
                         ? "pl-2 border-l-2 border-purple-800/60 ml-2"
+                        : isLisGroup
+                        ? "pl-2 border-l-2 border-rose-800/60 ml-2"
                         : "pl-2 border-l-2 border-blue-800/60 ml-2"
                       : ""
                   }`}
@@ -379,6 +393,8 @@ export default function Sidebar() {
                               ? "bg-yellow-600 text-white font-medium"
                               : isCrtGroup
                               ? "bg-teal-600 text-white font-medium" // 👈 CRT Active
+                              : isLisGroup
+                              ? "bg-rose-600 text-white font-medium"
                               : "bg-blue-600 text-white font-medium"
                             : "text-gray-400 hover:text-white hover:bg-gray-900"
                         }`}
