@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -228,44 +227,11 @@ function computeActiveHref(pathname) {
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
   const activeHref = computeActiveHref(pathname);
 
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
-
   return (
-    <>
-      {/* Mobile top bar */}
-      <div className="md:hidden sticky top-0 z-40 flex items-center justify-between px-4 h-12 border-b border-gray-800 bg-black">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className="text-gray-300 hover:text-white text-xl leading-none"
-          aria-label="Toggle menu"
-        >
-          {open ? "✕" : "☰"}
-        </button>
-        <Link href="/dashboard" className="font-bold text-sm">IFS</Link>
-        <div className="w-6" />
-      </div>
-
-      {open && (
-        <div
-          className="md:hidden fixed inset-0 z-30 bg-black/60"
-          onClick={() => setOpen(false)}
-        />
-      )}
-
-      <aside
-        className={`fixed top-0 left-0 z-40 h-screen w-[220px] bg-black border-r border-gray-800 overflow-y-auto
-          transform transition-transform duration-200
-          ${open ? "translate-x-0" : "-translate-x-full"}
-          md:translate-x-0
-          pt-3`}
-      >
-        <div className="hidden md:block px-4 pb-3 border-b border-gray-800">
+    <aside className="fixed top-0 left-0 z-40 h-screen w-[150px] md:w-[220px] bg-black border-r border-gray-800 overflow-y-auto pt-3">
+        <div className="px-4 pb-3 border-b border-gray-800">
           <Link href="/dashboard" className="font-bold text-sm">IFS</Link>
         </div>
 
@@ -408,7 +374,6 @@ export default function Sidebar() {
             );
           })}
         </nav>
-      </aside>
-    </>
+    </aside>
   );
 }
