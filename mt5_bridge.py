@@ -181,6 +181,56 @@ def get_candles():
     return jsonify({"symbol": symbol, "timeframe": tf_name, "count": len(candles), "candles": candles})
 
 
+@app.route("/api/candles/batch")
+def get_candles_batch():
+    """OHLC candles for many symbols at one timeframe — for the forex scanner.
+
+    GET /api/candles/batch?symbols=EURUSD,GBPUSD&timeframe=H1&count=200
+      -> { timeframe, count, results: { EURUSD: [ ... ], ... }, errors: { ... } }
+    """
+    symbols = [s.strip() for s in request.args.get("symbols", "").split(",") if s.strip()]
+    if not symbols:
+        return jsonify({"error": "symbols is required"}), 400
+
+    tf_name = (request.args.get("timeframe", "M15")).upper()
+    try:
+        count = int(request.args.get("count", 200))
+    except ValueError:
+        return jsonify({"error": "count must be an integer"}), 400
+    count = max(10, min(count, 5000))
+
+    timeframe = TIMEFRAMES.get(tf_name)
+    if timeframe is None:
+        return jsonify({"error": f"unknown timeframe: {tf_name}"}), 400
+
+    if not ensure_mt5():
+        return jsonify({"error": "MT5 not connected"}), 503
+
+    results = {}
+    errors = {}
+    for symbol in symbols:
+        if not mt5.symbol_select(symbol, True):
+            errors[symbol] = "cannot select symbol"
+            continue
+        rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, count)
+        if rates is None or len(rates) == 0:
+            errors[symbol] = "no candle data"
+            continue
+        offset = server_offset_seconds(symbol)
+        results[symbol] = [
+            {
+                "epoch": int(r["time"]) - offset,
+                "open": float(r["open"]),
+                "high": float(r["high"]),
+                "low": float(r["low"]),
+                "close": float(r["close"]),
+            }
+            for r in rates
+        ]
+
+    return jsonify({"timeframe": tf_name, "count": count, "results": results, "errors": errors})
+
+
 @app.route("/health")
 def health():
     return jsonify({
@@ -188,7 +238,7 @@ def health():
         "default_symbol": DEFAULT_SYMBOL,
         "mt5_connected": bool(_initialized),
         "timeframes": list(TIMEFRAMES.keys()),
-        "endpoints": ["/api/price/mt5", "/api/symbols", "/api/candles"],
+        "endpoints": ["/api/price/mt5", "/api/symbols", "/api/candles", "/api/candles/batch"],
     })
 
 
@@ -198,5 +248,6 @@ if __name__ == "__main__":
     print(f"API running at http://localhost:{PORT}")
     print("  /api/price/mt5?symbol=...   (tick)")
     print("  /api/symbols                (all instruments)")
-    print("  /api/candles?symbol=...&timeframe=M15&count=400\n")
+    print("  /api/candles?symbol=...&timeframe=M15&count=400")
+    print("  /api/candles/batch?symbols=EURUSD,GBPUSD&timeframe=H1&count=200\n")
     app.run(host="0.0.0.0", port=PORT)

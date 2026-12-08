@@ -100,7 +100,7 @@ export function findSwings(candles, k = 2) {
 // ============================================================
 // STEP 3a — LIQUIDITY SWEEP (the trap is sprung)
 // ============================================================
-function detectSweep(candles, swings, lookback = 15) {
+export function detectSweep(candles, swings, lookback = 15) {
   const start = Math.max(1, candles.length - lookback);
 
   for (let i = candles.length - 1; i >= start; i--) {
@@ -130,7 +130,7 @@ function detectSweep(candles, swings, lookback = 15) {
 // ============================================================
 // STEP 3b — INDUCEMENT (the bait)
 // ============================================================
-function detectIdm(swings, sweep) {
+export function detectIdm(swings, sweep) {
   const s = sweep.index;
   if (sweep.side === "bearish") {
     const highs = swings.highs.filter((x) => x.index <= s - 2);
@@ -145,7 +145,7 @@ function detectIdm(swings, sweep) {
 // ============================================================
 // STEP 4a — MSS (market structure shift on displacement)
 // ============================================================
-function detectMss(candles, swings, sweep) {
+export function detectMss(candles, swings, sweep) {
   const s = sweep.index;
   if (sweep.side === "bearish") {
     const lows = swings.lows.filter((x) => x.index < s);
@@ -168,7 +168,7 @@ function detectMss(candles, swings, sweep) {
 // ============================================================
 // STEP 4b — FAIR VALUE GAP (the institutional footprint)
 // ============================================================
-function detectFvg(candles, mss, side) {
+export function detectFvg(candles, mss, side) {
   const candidates = [];
   const from = Math.max(2, mss.index - 2);
   const to = Math.min(candles.length - 1, mss.index + 1);
