@@ -11,7 +11,7 @@ export async function POST(request) {
   }
 
   const body = await request.json();
-  const { pair, symbol, timeframe, direction, entry, sl, tp1, tp2, rr } = body;
+  const { pair, symbol, feed, timeframe, direction, entry, sl, tp1, tp2, rr } = body;
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -29,6 +29,8 @@ export async function POST(request) {
 
   let message = `🤖 LIQUIDITY & INDUCEMENT SIGNAL\n\n`;
   message += `${arrow} ${dirLabel} · ${pair || symbol}\n`;
+  if (symbol) message += `📈 Symbol: ${symbol}\n`;
+  if (feed) message += `🔌 Feed: ${feed}\n`;
   if (timeframe) message += `⏱ TF: ${timeframe}\n`;
   message += `\n🎯 Entry: ${fmt(entry)}\n`;
   message += `🛑 Stop:  ${fmt(sl)}\n`;

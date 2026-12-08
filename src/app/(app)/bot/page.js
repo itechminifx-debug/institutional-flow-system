@@ -7,6 +7,11 @@ import PairPicker from "@/components/PairPicker";
 import { toDerivSymbol, DERIV_SYMBOL_MAP } from "@/lib/derivSymbols";
 import { subscribeCandles } from "@/lib/derivCandles";
 import {
+  subscribeMt5Candles,
+  fetchSymbols,
+  bridgeConfigured,
+} from "@/lib/mt5Feed";
+import {
   BOT_TIMEFRAMES,
   BOT_MIN_RR,
   evaluateLiquidityBot,
@@ -66,9 +71,13 @@ function StepPanel({ title, emoji, step, accent = "blue" }) {
 export default function BotPage() {
   const supabase = createClient();
 
-  const [pair, setPair] = useState("Volatility 75");
-  const [symbol, setSymbol] = useState("R_75");
+  const [feed, setFeed] = useState("mt5");
+  const [pair, setPair] = useState("Volatility 80");
+  const [symbol, setSymbol] = useState("VOL_80");
   const [tfKey, setTfKey] = useState("M15");
+
+  const [mt5Symbols, setMt5Symbols] = useState([]);
+  const [symbolsMsg, setSymbolsMsg] = useState("");
 
   const [accountSize, setAccountSize] = useState(0);
   const [riskPercent, setRiskPercent] = useState(1);
@@ -108,6 +117,43 @@ export default function BotPage() {
     };
   }, []);
 
+  // Load the full Headway instrument list from the MT5 bridge.
+  useEffect(() => {
+    if (feed !== "mt5") return;
+    let cancelled = false;
+    async function loadSymbols() {
+      if (!bridgeConfigured()) {
+        setSymbolsMsg(
+          "Bridge URL not set — add NEXT_PUBLIC_MT5_BRIDGE_URL to your env."
+        );
+        return;
+      }
+      setSymbolsMsg("Loading Headway instruments…");
+      try {
+        const list = await fetchSymbols();
+        if (cancelled) return;
+        setMt5Symbols(list);
+        setSymbolsMsg(
+          list.length
+            ? `${list.length} instruments available from MT5.`
+            : "Bridge returned no instruments."
+        );
+      } catch (e) {
+        if (cancelled) return;
+        setSymbolsMsg(`Could not load instruments: ${e.message}`);
+      }
+    }
+    loadSymbols();
+    return () => {
+      cancelled = true;
+    };
+  }, [feed]);
+
+  const selectedMeta = useMemo(
+    () => mt5Symbols.find((s) => s.name === symbol) || null,
+    [mt5Symbols, symbol]
+  );
+
   const handlePairChange = useCallback((p) => {
     setPair(p);
     const s = toDerivSymbol(p);
@@ -126,13 +172,33 @@ export default function BotPage() {
   const start = useCallback(() => {
     if (running) return;
     if (!symbol || !symbol.trim()) {
-      setConn({ state: "error", error: "Enter a Deriv symbol code first." });
+      setConn({
+        state: "error",
+        error:
+          feed === "mt5"
+            ? "Pick a Headway instrument first."
+            : "Enter a Deriv symbol code first.",
+      });
       return;
     }
     const tf = BOT_TIMEFRAMES.find((t) => t.key === tfKey) || BOT_TIMEFRAMES[2];
     setCandles([]);
     lastAlertKeyRef.current = null;
     setRunning(true);
+
+    if (feed === "mt5") {
+      disconnectRef.current = subscribeMt5Candles({
+        symbol: symbol.trim(),
+        timeframe: tf.key,
+        count: 400,
+        onCandles: (c) => {
+          setCandles(c);
+          setLastUpdate(new Date());
+        },
+        onStatus: (s) => setConn(s),
+      });
+      return;
+    }
 
     disconnectRef.current = subscribeCandles({
       symbol: symbol.trim(),
@@ -144,7 +210,7 @@ export default function BotPage() {
       },
       onStatus: (s) => setConn(s),
     });
-  }, [running, symbol, tfKey]);
+  }, [running, symbol, tfKey, feed]);
 
   const evaluation = useMemo(() => {
     if (candles.length === 0) return null;
@@ -155,13 +221,16 @@ export default function BotPage() {
     if (!evaluation?.trade || evaluation.trade.invalid) return false;
     const t = evaluation.trade;
     const tf = BOT_TIMEFRAMES.find((x) => x.key === tfKey);
+    const alertPair =
+      feed === "mt5" ? selectedMeta?.description || symbol : pair;
     try {
       const res = await fetch("/api/alerts/bot", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          pair,
+          pair: alertPair,
           symbol,
+          feed: feed === "mt5" ? "MT5 (Headway)" : "Deriv",
           timeframe: tf?.key,
           direction: t.direction,
           entry: t.entry,
@@ -182,7 +251,7 @@ export default function BotPage() {
       setAlertMsg(`Alert failed: ${e.message}`);
       return false;
     }
-  }, [evaluation, pair, symbol, tfKey]);
+  }, [evaluation, pair, symbol, tfKey, feed, selectedMeta]);
 
   // Auto-alert on a fresh confirmed signal.
   useEffect(() => {
@@ -203,7 +272,7 @@ export default function BotPage() {
       ? "bg-red-900/40 border-red-600 text-red-200"
       : "bg-yellow-950/40 border-yellow-700 text-yellow-200";
   const verdictEmoji = verdict === "BUY" ? "🟢" : verdict === "SELL" ? "🔴" : "⏳";
-  const mappedSymbol = toDerivSymbol(pair);
+  const mappedSymbol = feed === "deriv" ? toDerivSymbol(pair) : null;
   const statusInfo = STATUS[conn.state] || STATUS.idle;
 
   return (
@@ -212,14 +281,80 @@ export default function BotPage() {
         <div>
           <h1 className="text-2xl font-bold">🤖 Liquidity &amp; Inducement Bot</h1>
           <p className="text-gray-400 text-sm">
-            Live Deriv feed → auto-detects Sweep → IDM → MSS → FVG → Entry / SL / TP.
+            {feed === "mt5"
+              ? "Live Headway MT5 bridge feed → Sweep → IDM → MSS → FVG → Entry / SL / TP."
+              : "Live Deriv feed → Sweep → IDM → MSS → FVG → Entry / SL / TP."}
           </p>
         </div>
 
         {/* Config */}
         <div className="p-4 rounded-lg bg-gray-900 border border-gray-800 space-y-3">
+          <div>
+            <label className="block text-xs mb-1 text-gray-400">Feed</label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setFeed("mt5")}
+                className={`text-xs px-3 py-2 rounded-lg border ${
+                  feed === "mt5"
+                    ? "bg-lime-600 border-lime-500 text-white font-bold"
+                    : "bg-black border-gray-700 text-gray-300 hover:border-gray-500"
+                }`}
+              >
+                Headway (MT5 bridge)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeed("deriv")}
+                className={`text-xs px-3 py-2 rounded-lg border ${
+                  feed === "deriv"
+                    ? "bg-rose-700 border-rose-500 text-white font-bold"
+                    : "bg-black border-gray-700 text-gray-300 hover:border-gray-500"
+                }`}
+              >
+                Deriv
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-3">
-            <PairPicker value={pair} onChange={handlePairChange} label="Pair" />
+            {feed === "mt5" ? (
+              <div>
+                <label className="block text-xs mb-1 text-gray-400">
+                  Headway instrument
+                  {mt5Symbols.length > 0 && (
+                    <span className="text-gray-600"> ({mt5Symbols.length})</span>
+                  )}
+                </label>
+                {mt5Symbols.length > 0 ? (
+                  <select
+                    value={symbol}
+                    onChange={(e) => setSymbol(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
+                  >
+                    {!mt5Symbols.some((s) => s.name === symbol) && symbol && (
+                      <option value={symbol}>{symbol}</option>
+                    )}
+                    {mt5Symbols.map((s) => (
+                      <option key={s.name} value={s.name}>
+                        {s.name}
+                        {s.description ? ` — ${s.description}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={symbol}
+                    onChange={(e) => setSymbol(e.target.value)}
+                    placeholder="e.g. VOL_80"
+                    className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
+                  />
+                )}
+              </div>
+            ) : (
+              <PairPicker value={pair} onChange={handlePairChange} label="Pair" />
+            )}
             <div>
               <label className="block text-xs mb-1 text-gray-400">Timeframe</label>
               <select
@@ -234,18 +369,38 @@ export default function BotPage() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs mb-1 text-gray-400">
-              Deriv symbol {mappedSymbol ? <span className="text-gray-600">(auto)</span> : <span className="text-yellow-500">(not mapped — enter manually)</span>}
-            </label>
-            <input
-              type="text"
-              value={symbol}
-              onChange={(e) => setSymbol(e.target.value)}
-              placeholder="e.g. R_75, frxXAUUSD"
-              className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
-            />
-          </div>
+          {feed === "mt5" ? (
+            <div>
+              <label className="block text-xs mb-1 text-gray-400">
+                MT5 symbol code
+                {selectedMeta && <span className="text-gray-600"> — {selectedMeta.description}</span>}
+              </label>
+              <input
+                type="text"
+                value={symbol}
+                onChange={(e) => setSymbol(e.target.value)}
+                placeholder="e.g. VOL_80"
+                className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
+              />
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs mb-1 text-gray-400">
+                Deriv symbol {mappedSymbol ? <span className="text-gray-600">(auto)</span> : <span className="text-yellow-500">(not mapped — enter manually)</span>}
+              </label>
+              <input
+                type="text"
+                value={symbol}
+                onChange={(e) => setSymbol(e.target.value)}
+                placeholder="e.g. R_75, frxXAUUSD"
+                className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
+              />
+            </div>
+          )}
+
+          {feed === "mt5" && symbolsMsg && (
+            <p className="text-[11px] text-gray-500">{symbolsMsg}</p>
+          )}
 
           <div className="flex items-center justify-between flex-wrap gap-3 pt-1 border-t border-gray-800">
             <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
@@ -437,6 +592,11 @@ export default function BotPage() {
         <div className="p-4 rounded-lg bg-gray-900/60 border border-gray-800">
           <h3 className="text-xs font-semibold text-gray-300 mb-2">💡 How the bot reads the market</h3>
           <ul className="text-xs text-gray-400 space-y-1 ml-4 list-disc">
+            <li>
+              {feed === "mt5"
+                ? "Feed: your local MT5 bridge (mt5_bridge.py) streams Headway candles — keep it running and reachable from this browser."
+                : "Feed: Deriv public WebSocket candles."}
+            </li>
             <li>Swings are found with a fractal scan; the dealing range gives the CE and the DOL.</li>
             <li>A <strong>sweep</strong> = price pierces an old swing then closes back inside it.</li>
             <li><strong>IDM</strong> = the last minor swing that baited the move before the sweep.</li>
