@@ -12,7 +12,6 @@ export const DERIV_SYMBOL_MAP = {
   "Volatility 25": "R_25",
   "Volatility 50": "R_50",
   "Volatility 75": "R_75",
-  "Volatility 80": "R_80",
   "Volatility 100": "R_100",
 
   // Volatility (1s)

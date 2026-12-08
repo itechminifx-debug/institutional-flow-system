@@ -4,14 +4,14 @@
 // DERIV CANDLE FEED
 // ============================================================
 // Subscribes to the Deriv public WebSocket and streams OHLC
-// candles for a symbol. App_id 1089 is Deriv's public test id.
+// candles for a symbol.
 //
 //   subscribeCandles({ symbol, granularity, count, onCandles, onStatus })
 //
 // Returns a disconnect() function. Auto-reconnects on drop.
 // ============================================================
 
-const DERIV_WS_URL = "wss://ws.derivws.com/websockets/v3?app_id=1089";
+const DERIV_WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public";
 
 export function subscribeCandles({
   symbol,
