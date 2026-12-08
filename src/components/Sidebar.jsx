@@ -182,6 +182,7 @@ const GROUPS = [
     title: "Bot System",
     links: [
       { href: "/bot", label: "L&I Bot" },
+      { href: "/crt-bot", label: "CRT Bot" },
     ],
   },
   {

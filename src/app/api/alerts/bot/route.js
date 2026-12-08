@@ -11,7 +11,8 @@ export async function POST(request) {
   }
 
   const body = await request.json();
-  const { pair, symbol, feed, timeframe, direction, entry, sl, tp1, tp2, rr } = body;
+  const { pair, symbol, feed, timeframe, direction, entry, sl, tp1, tp2, rr, system } = body;
+  const title = String(system || "LIQUIDITY & INDUCEMENT").toUpperCase();
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -27,7 +28,7 @@ export async function POST(request) {
   const arrow = dirLabel === "BUY" ? "⬆️" : "⬇️";
   const fmt = (v) => (typeof v === "number" ? v.toFixed(2) : v ?? "—");
 
-  let message = `🤖 LIQUIDITY & INDUCEMENT SIGNAL\n\n`;
+  let message = `🤖 ${title} SIGNAL\n\n`;
   message += `${arrow} ${dirLabel} · ${pair || symbol}\n`;
   if (symbol) message += `📈 Symbol: ${symbol}\n`;
   if (feed) message += `🔌 Feed: ${feed}\n`;
@@ -37,7 +38,7 @@ export async function POST(request) {
   message += `💰 TP1:   ${tp1 != null ? fmt(tp1) : "—"}\n`;
   message += `🏁 TP2:   ${tp2 != null ? fmt(tp2) : "—"}\n`;
   if (rr != null) message += `📊 R:R:   1:${rr}\n`;
-  message += `\n✅ Sweep → IDM → MSS → FVG all confirmed.`;
+  message += `\n✅ All stages confirmed.`;
 
   const url = `https://api.telegram.org/bot${profile.telegram_bot_token}/sendMessage`;
 
