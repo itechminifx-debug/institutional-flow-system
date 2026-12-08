@@ -154,6 +154,16 @@ export default function BotPage() {
     [mt5Symbols, symbol]
   );
 
+  // If the chosen code isn't offered by this Headway account, fall back to a
+  // valid one (prefer a Volatility index) so the bot can always start.
+  useEffect(() => {
+    if (feed !== "mt5" || mt5Symbols.length === 0) return;
+    if (mt5Symbols.some((s) => s.name === symbol)) return;
+    const preferred =
+      mt5Symbols.find((s) => /^VOL/i.test(s.name)) || mt5Symbols[0];
+    setSymbol(preferred.name);
+  }, [feed, mt5Symbols, symbol]);
+
   const handlePairChange = useCallback((p) => {
     setPair(p);
     const s = toDerivSymbol(p);
