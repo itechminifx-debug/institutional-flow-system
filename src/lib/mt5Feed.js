@@ -17,6 +17,10 @@
 
 const DEFAULT_POLL_MS = 4000;
 
+// ngrok's free tier serves an HTML interstitial to browser requests unless
+// this header is present. Harmless for any other host (localhost, cloudflared).
+const BRIDGE_HEADERS = { "ngrok-skip-browser-warning": "true" };
+
 export function bridgeBase() {
   const url = process.env.NEXT_PUBLIC_MT5_BRIDGE_URL;
   return url ? url.replace(/\/+$/, "") : "";
@@ -33,7 +37,10 @@ export async function fetchSymbols() {
       "MT5 bridge URL not set. Add NEXT_PUBLIC_MT5_BRIDGE_URL to your env."
     );
   }
-  const res = await fetch(`${base}/api/symbols`, { cache: "no-store" });
+  const res = await fetch(`${base}/api/symbols`, {
+    cache: "no-store",
+    headers: BRIDGE_HEADERS,
+  });
   if (!res.ok) throw new Error(`Bridge /api/symbols failed (${res.status})`);
   const data = await res.json();
   const list = Array.isArray(data.symbols) ? data.symbols : [];
@@ -50,7 +57,10 @@ export async function fetchCandles({ symbol, timeframe, count = 400 }) {
   const url =
     `${base}/api/candles?symbol=${encodeURIComponent(symbol)}` +
     `&timeframe=${encodeURIComponent(timeframe)}&count=${count}`;
-  const res = await fetch(url, { cache: "no-store" });
+  const res = await fetch(url, {
+    cache: "no-store",
+    headers: BRIDGE_HEADERS,
+  });
   if (!res.ok) {
     let msg = `Bridge /api/candles failed (${res.status})`;
     try {

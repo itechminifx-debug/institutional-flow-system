@@ -1,5 +1,6 @@
 # Dependencies
 /node_modules
+/lis-mobile/node_modules
 /.pnp
 .pnp.js
 
@@ -35,3 +36,8 @@ Thumbs.db
 
 # Misc
 *.tsbuildinfo
+
+# Local tunnel binaries (not for the repo)
+cloudflared.exe
+ngrok.exe
+*.zip
