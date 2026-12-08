@@ -5,7 +5,7 @@ export default function AppLayout({ children }) {
   return (
     <MindsetGate>
       <Sidebar />
-      <div className="md:ml-[220px]">{children}</div>
+      <div className="ml-[150px] md:ml-[220px]">{children}</div>
     </MindsetGate>
   );
 }

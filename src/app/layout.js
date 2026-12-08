@@ -1,11 +1,14 @@
-import Sidebar from "@/components/Sidebar";
-import MindsetGate from "@/components/MindsetGate";
+import "./globals.css";
 
-export default function AppLayout({ children }) {
+export const metadata = {
+  title: "Institutional Flow System",
+  description: "Trade with institutional intent",
+};
+
+export default function RootLayout({ children }) {
   return (
-    <MindsetGate>
-      <Sidebar />
-      <div className="ml-[150px] md:ml-[220px]">{children}</div>
-    </MindsetGate>
+    <html lang="en">
+      <body>{children}</body>
+    </html>
   );
 }
