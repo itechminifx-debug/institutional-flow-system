@@ -179,6 +179,12 @@ const GROUPS = [
     ],
   },
   {
+    title: "Bot System",
+    links: [
+      { href: "/bot", label: "L&I Bot" },
+    ],
+  },
+  {
     title: "Analysis",
     links: [
       { href: "/chart-checklist", label: "Chart" },
@@ -254,10 +260,11 @@ export default function Sidebar() {
             const isLayersGroup = group.title === "Layers System";
             const isAmdGroup = group.title === "AMD System";
             const isLisGroup = group.title === "LIS System";
+            const isBotGroup = group.title === "Bot System";
 
             const isSystemGroup =
               isOracle || isResearch || isIct || isTs || isSldGroup || isAidmGroup || isCrimGroup || isSmcGroup || isLqeGroup ||
-              isFwtGroup || isApxGroup || isCrtGroup || isAdsGroup || isAmsGroup || isLayersGroup || isAmdGroup || isLisGroup;
+              isFwtGroup || isApxGroup || isCrtGroup || isAdsGroup || isAmsGroup || isLayersGroup || isAmdGroup || isLisGroup || isBotGroup;
 
             return (
               <div key={group.title}>
@@ -297,6 +304,8 @@ export default function Sidebar() {
                       ? "text-blue-400"
                       : isLisGroup
                       ? "text-rose-400"
+                      : isBotGroup
+                      ? "text-lime-400"
                       : "text-gray-500"
                   }`}
                 >
@@ -337,6 +346,8 @@ export default function Sidebar() {
                         ? "pl-2 border-l-2 border-purple-800/60 ml-2"
                         : isLisGroup
                         ? "pl-2 border-l-2 border-rose-800/60 ml-2"
+                        : isBotGroup
+                        ? "pl-2 border-l-2 border-lime-800/60 ml-2"
                         : "pl-2 border-l-2 border-blue-800/60 ml-2"
                       : ""
                   }`}
@@ -361,6 +372,8 @@ export default function Sidebar() {
                               ? "bg-teal-600 text-white font-medium" // 👈 CRT Active
                               : isLisGroup
                               ? "bg-rose-600 text-white font-medium"
+                              : isBotGroup
+                              ? "bg-lime-600 text-white font-medium"
                               : "bg-blue-600 text-white font-medium"
                             : "text-gray-400 hover:text-white hover:bg-gray-900"
                         }`}
