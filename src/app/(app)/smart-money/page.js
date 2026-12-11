@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { createClient } from "@/lib/supabaseClient";
 import { formatPrice } from "@/lib/formatNumbers";
 import PairPicker from "@/components/PairPicker";
 import { toDerivSymbol } from "@/lib/derivSymbols";
@@ -21,16 +20,25 @@ const STATUS = {
   error: { label: "Error", color: "text-red-300", dot: "bg-red-500" },
 };
 
-// HTF = H4 (14400s), LTF = M15 (900s)
-const HTF_CONFIG = { key: "H4", granularity: 14400 };
-const LTF_CONFIG = { key: "M15", granularity: 900 };
+const HTF_OPTIONS = [
+  { key: "D1", label: "Daily (D1)", granularity: 86400 },
+  { key: "H4", label: "4 Hour (H4)", granularity: 14400 },
+  { key: "H1", label: "1 Hour (H1)", granularity: 3600 },
+];
+
+const LTF_OPTIONS = [
+  { key: "M15", label: "15 Minute (M15)", granularity: 900 },
+  { key: "M5", label: "5 Minute (M5)", granularity: 300 },
+  { key: "M1", label: "1 Minute (M1)", granularity: 60 },
+];
 
 export default function SmartMoneyPage() {
-  const supabase = createClient();
-
   const [feed, setFeed] = useState("mt5");
   const [pair, setPair] = useState("Volatility 80");
   const [symbol, setSymbol] = useState("VOL_80");
+  
+  const [htfKey, setHtfKey] = useState("H4");
+  const [ltfKey, setLtfKey] = useState("M15");
 
   const [mt5Symbols, setMt5Symbols] = useState([]);
   const [symbolsMsg, setSymbolsMsg] = useState("");
@@ -44,6 +52,9 @@ export default function SmartMoneyPage() {
 
   const htfDisconnectRef = useRef(null);
   const ltfDisconnectRef = useRef(null);
+
+  const activeHtf = HTF_OPTIONS.find((o) => o.key === htfKey);
+  const activeLtf = LTF_OPTIONS.find((o) => o.key === ltfKey);
 
   useEffect(() => {
     return () => {
@@ -122,21 +133,21 @@ export default function SmartMoneyPage() {
 
     if (feed === "mt5") {
       htfDisconnectRef.current = subscribeMt5Candles({
-        symbol: sym, timeframe: HTF_CONFIG.key, count: 100, onCandles: onHtf, onStatus,
+        symbol: sym, timeframe: activeHtf.key, count: 100, onCandles: onHtf, onStatus,
       });
       ltfDisconnectRef.current = subscribeMt5Candles({
-        symbol: sym, timeframe: LTF_CONFIG.key, count: 300, onCandles: onLtf, onStatus,
+        symbol: sym, timeframe: activeLtf.key, count: 300, onCandles: onLtf, onStatus,
       });
       return;
     }
 
     htfDisconnectRef.current = subscribeCandles({
-      symbol: sym, granularity: HTF_CONFIG.granularity, count: 100, onCandles: onHtf, onStatus,
+      symbol: sym, granularity: activeHtf.granularity, count: 100, onCandles: onHtf, onStatus,
     });
     ltfDisconnectRef.current = subscribeCandles({
-      symbol: sym, granularity: LTF_CONFIG.granularity, count: 300, onCandles: onLtf, onStatus,
+      symbol: sym, granularity: activeLtf.granularity, count: 300, onCandles: onLtf, onStatus,
     });
-  }, [running, symbol, feed]);
+  }, [running, symbol, feed, activeHtf, activeLtf]);
 
   const evaluation = useMemo(() => {
     if (htfCandles.length === 0 && ltfCandles.length === 0) return null;
@@ -147,209 +158,203 @@ export default function SmartMoneyPage() {
   const statusInfo = STATUS[conn.state] || STATUS.idle;
   const mappedSymbol = feed === "deriv" ? toDerivSymbol(pair) : null;
 
+  // Helper to determine stage active status
+  const hasSweep = !!evaluation?.sweep;
+  const hasIdm = !!evaluation?.idm;
+  const isReady = evaluation?.state === "SIGNAL_READY";
+
   return (
     <main className="min-h-screen p-4 md:p-6 bg-black text-white">
-      <div className="max-w-3xl mx-auto space-y-5">
+      <div className="max-w-5xl mx-auto space-y-5">
         
-        <div>
-          <h1 className="text-2xl font-bold text-amber-400">🏦 Smart Money IDM Bot</h1>
-          <p className="text-gray-400 text-sm">
-            Strict H4 Range → M15 Sweep → IDM → Trigger
-          </p>
+        {/* Header */}
+        <div className="flex justify-between items-end border-b border-gray-800 pb-4">
+          <div>
+            <h1 className="text-2xl font-bold text-amber-400">🏦 Smart Money IDM Bot</h1>
+            <p className="text-gray-400 text-sm mt-1">
+              Strict Liquidity Sequence: {activeHtf.key} Range → {activeLtf.key} Sweep → IDM → Trigger
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-xs text-gray-500">Current Price</p>
+            <p className="text-xl font-mono font-bold text-yellow-400">{formatPrice(price)}</p>
+          </div>
         </div>
 
-        <div className="p-4 rounded-lg bg-gray-900 border border-gray-800 space-y-3">
+        {/* Configuration Panel */}
+        <div className="p-4 rounded-xl bg-gray-900 border border-gray-800 grid grid-cols-1 md:grid-cols-4 gap-4">
           <div>
-            <label className="block text-xs mb-1 text-gray-400">Feed</label>
-            <div className="flex gap-2">
+            <label className="block text-xs mb-1 text-gray-400">Data Feed</label>
+            <div className="flex gap-1">
               <button
                 type="button" onClick={() => setFeed("mt5")}
-                className={`text-xs px-3 py-2 rounded-lg border ${
+                className={`flex-1 text-xs px-2 py-2 rounded-lg border ${
                   feed === "mt5" ? "bg-lime-600 border-lime-500 text-white font-bold" : "bg-black border-gray-700 text-gray-300"
                 }`}
-              >
-                Headway (MT5)
-              </button>
+              >MT5</button>
               <button
                 type="button" onClick={() => setFeed("deriv")}
-                className={`text-xs px-3 py-2 rounded-lg border ${
+                className={`flex-1 text-xs px-2 py-2 rounded-lg border ${
                   feed === "deriv" ? "bg-rose-700 border-rose-500 text-white font-bold" : "bg-black border-gray-700 text-gray-300"
                 }`}
-              >
-                Deriv
-              </button>
+              >Deriv</button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3">
+          <div>
+            <label className="block text-xs mb-1 text-gray-400">Instrument</label>
             {feed === "mt5" ? (
-              <div>
-                <label className="block text-xs mb-1 text-gray-400">Headway instrument</label>
-                {mt5Symbols.length > 0 ? (
-                  <select
-                    value={symbol} onChange={(e) => setSymbol(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
-                  >
-                    {!mt5Symbols.some((s) => s.name === symbol) && symbol && (
-                      <option value={symbol}>{symbol}</option>
-                    )}
-                    {mt5Symbols.map((s) => (
-                      <option key={s.name} value={s.name}>
-                        {s.name} {s.description ? `— ${s.description}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text" value={symbol} onChange={(e) => setSymbol(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
-                  />
-                )}
-              </div>
+              mt5Symbols.length > 0 ? (
+                <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono">
+                  {mt5Symbols.map((s) => (<option key={s.name} value={s.name}>{s.name}</option>))}
+                </select>
+              ) : (
+                <input type="text" value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono" />
+              )
             ) : (
-              <PairPicker value={pair} onChange={handlePairChange} label="Pair" />
+              <PairPicker value={pair} onChange={handlePairChange} />
             )}
           </div>
 
-          {feed === "deriv" && (
-            <div>
-              <label className="block text-xs mb-1 text-gray-400">
-                Deriv symbol {mappedSymbol ? <span className="text-gray-600">(auto)</span> : <span className="text-yellow-500">(not mapped)</span>}
-              </label>
-              <input
-                type="text" value={symbol} onChange={(e) => setSymbol(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono"
-              />
-            </div>
-          )}
-
-          <div className="flex items-center justify-between flex-wrap gap-3 pt-2">
-            <div className="flex gap-2">
-              {running ? (
-                <button
-                  type="button" onClick={stop}
-                  className="text-sm px-4 py-2 rounded-lg font-bold bg-red-800 hover:bg-red-700"
-                >
-                  ■ Stop Bot
-                </button>
-              ) : (
-                <button
-                  type="button" onClick={start}
-                  className="text-sm px-4 py-2 rounded-lg font-bold bg-amber-600 hover:bg-amber-500 text-black"
-                >
-                  ▶ Start Bot
-                </button>
-              )}
-            </div>
+          <div>
+            <label className="block text-xs mb-1 text-gray-400">HTF Range (Liquidity)</label>
+            <select value={htfKey} onChange={(e) => setHtfKey(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
+              {HTF_OPTIONS.map((o) => (<option key={o.key} value={o.key}>{o.label}</option>))}
+            </select>
           </div>
-          
-          {symbolsMsg && feed === "mt5" && <p className="text-[11px] text-gray-500">{symbolsMsg}</p>}
-        </div>
 
-        <div className="p-4 rounded-lg bg-gray-900 border border-gray-800">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-            <div>
-              <p className="text-xs text-gray-500">Feed</p>
-              <p className={`font-bold flex items-center gap-1.5 ${statusInfo.color}`}>
-                <span className={`inline-block w-2 h-2 rounded-full ${statusInfo.dot}`} />
-                {statusInfo.label}
-              </p>
+          <div>
+            <label className="block text-xs mb-1 text-gray-400">LTF Entry (Sweep/MSS)</label>
+            <select value={ltfKey} onChange={(e) => setLtfKey(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
+              {LTF_OPTIONS.map((o) => (<option key={o.key} value={o.key}>{o.label}</option>))}
+            </select>
+          </div>
+
+          <div className="md:col-span-4 flex items-center justify-between pt-2 border-t border-gray-800">
+            <div className="flex items-center gap-2">
+              <span className={`inline-block w-2 h-2 rounded-full ${statusInfo.dot}`} />
+              <span className={`text-xs font-bold ${statusInfo.color}`}>{statusInfo.label}</span>
+              <span className="text-xs text-gray-500 ml-2">| HTF Bars: {htfCandles.length} | LTF Bars: {ltfCandles.length}</span>
             </div>
-            <div>
-              <p className="text-xs text-gray-500">Price</p>
-              <p className="font-bold tabular-nums text-yellow-400">{formatPrice(price)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500">Candles (H4 / M15)</p>
-              <p className="font-bold tabular-nums">{htfCandles.length} / {ltfCandles.length}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500">Last Update</p>
-              <p className="font-bold text-gray-300">{lastUpdate ? lastUpdate.toLocaleTimeString() : "—"}</p>
-            </div>
+            {running ? (
+              <button type="button" onClick={stop} className="text-sm px-4 py-2 rounded-lg font-bold bg-red-800 hover:bg-red-700">■ Stop Bot</button>
+            ) : (
+              <button type="button" onClick={start} className="text-sm px-4 py-2 rounded-lg font-bold bg-amber-600 hover:bg-amber-500 text-black">▶ Start Bot</button>
+            )}
           </div>
         </div>
 
+        {/* Live Dashboard */}
         {evaluation && !evaluation.warming && (
-          <div className="space-y-4">
-            <div className="p-6 rounded-xl border border-gray-800 bg-gray-900 text-center space-y-2">
-              <h2 className="text-gray-400 text-sm uppercase tracking-wider">Current Status</h2>
-              <p className={`text-2xl font-bold ${
-                evaluation.state === "SIGNAL_READY" ? "text-green-400" :
-                evaluation.state === "WAITING_FOR_ENTRY" ? "text-yellow-400" : "text-gray-500"
-              }`}>
-                {evaluation.state.replace(/_/g, " ")}
-              </p>
-              <p className="text-gray-400 text-sm">{evaluation.reason}</p>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div className="p-4 bg-gray-900 border border-gray-800 rounded-lg">
-                <p className="text-xs text-gray-500">HTF High (BSL)</p>
-                <p className="text-lg font-mono text-red-400">{formatPrice(evaluation.htfHigh)}</p>
-              </div>
-              <div className="p-4 bg-gray-900 border border-gray-800 rounded-lg">
-                <p className="text-xs text-gray-500">Equilibrium (EQ)</p>
-                <p className="text-lg font-mono text-blue-400">{formatPrice(evaluation.htfEQ)}</p>
-              </div>
-              <div className="p-4 bg-gray-900 border border-gray-800 rounded-lg">
-                <p className="text-xs text-gray-500">HTF Low (SSL)</p>
-                <p className="text-lg font-mono text-green-400">{formatPrice(evaluation.htfLow)}</p>
-              </div>
-            </div>
-
-            {evaluation.sweep && (
-              <div className="p-4 bg-gray-900 border border-amber-900/50 rounded-lg space-y-4">
-                <h3 className="text-amber-400 font-bold border-b border-amber-900/50 pb-2">Liquidity Sweep</h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-xs text-gray-500">Swept Level</p>
-                    <p className="font-mono text-white">{formatPrice(evaluation.sweep.level)}</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            
+            {/* Left Column: Market Structure */}
+            <div className="space-y-4">
+              <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
+                <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Liquidity Map ({activeHtf.key})</h3>
+                <div className="space-y-3">
+                  <div className="flex justify-between items-center bg-red-950/20 p-2 rounded border border-red-900/30">
+                    <span className="text-xs text-red-400">Buy-side Liquidity (BSL)</span>
+                    <span className="font-mono text-red-300">{formatPrice(evaluation.htfHigh)}</span>
                   </div>
+                  <div className="flex justify-between items-center bg-blue-950/20 p-2 rounded border border-blue-900/30">
+                    <span className="text-xs text-blue-400">Equilibrium (EQ)</span>
+                    <span className="font-mono text-blue-300">{formatPrice(evaluation.htfEQ)}</span>
+                  </div>
+                  <div className="flex justify-between items-center bg-green-950/20 p-2 rounded border border-green-900/30">
+                    <span className="text-xs text-green-400">Sell-side Liquidity (SSL)</span>
+                    <span className="font-mono text-green-300">{formatPrice(evaluation.htfLow)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
+                <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Sequence Progress</h3>
+                <div className="space-y-2 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-gray-800">
+                  <div className={`relative flex items-center gap-3 ${hasSweep ? "text-amber-400" : "text-gray-500"}`}>
+                    <div className={`h-4 w-4 rounded-full border-2 bg-black ${hasSweep ? "border-amber-400" : "border-gray-700"}`} />
+                    <span className="text-xs font-bold">1. Sweep Detected</span>
+                  </div>
+                  <div className={`relative flex items-center gap-3 ${hasIdm ? "text-purple-400" : "text-gray-500"}`}>
+                    <div className={`h-4 w-4 rounded-full border-2 bg-black ${hasIdm ? "border-purple-400" : "border-gray-700"}`} />
+                    <span className="text-xs font-bold">2. IDM Formed</span>
+                  </div>
+                  <div className={`relative flex items-center gap-3 ${isReady ? "text-green-400" : "text-gray-500"}`}>
+                    <div className={`h-4 w-4 rounded-full border-2 bg-black ${isReady ? "border-green-400" : "border-gray-700"}`} />
+                    <span className="text-xs font-bold">3. Entry Triggered</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Center/Right Column: Details & Status */}
+            <div className="md:col-span-2 space-y-4">
+              
+              <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
+                <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Current Bot Status</h3>
+                <div className={`p-3 rounded-lg border ${
+                  evaluation.state === "SIGNAL_READY" ? "bg-green-950/30 border-green-700 text-green-300" :
+                  evaluation.state === "WAITING_FOR_ENTRY" ? "bg-yellow-950/30 border-yellow-700 text-yellow-300" :
+                  "bg-gray-950 border-gray-800 text-gray-400"
+                }`}>
+                  <p className="text-sm font-bold">{evaluation.state.replace(/_/g, " ")}</p>
+                  <p className="text-xs mt-1 opacity-80">{evaluation.reason}</p>
+                </div>
+              </div>
+
+              {evaluation.sweep && (
+                <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl grid grid-cols-2 gap-4">
                   <div>
+                    <h3 className="text-xs uppercase text-gray-400 font-bold mb-2 tracking-wider">Sweep Info ({activeLtf.key})</h3>
+                    <p className="text-xs text-gray-500">Side</p>
+                    <p className="font-mono text-white mb-2">{evaluation.sweep.side.toUpperCase()}</p>
                     <p className="text-xs text-gray-500">Extreme Reached</p>
                     <p className="font-mono text-red-400">{formatPrice(evaluation.sweep.extreme)}</p>
                   </div>
+                  <div>
+                    <h3 className="text-xs uppercase text-gray-400 font-bold mb-2 tracking-wider">Inducement (IDM)</h3>
+                    {evaluation.idm ? (
+                      <>
+                        <p className="text-xs text-gray-500">Target Price</p>
+                        <p className="font-mono text-purple-300 text-lg">{formatPrice(evaluation.idm.level)}</p>
+                      </>
+                    ) : (
+                      <p className="text-xs text-gray-600 italic">Waiting for IDM to form...</p>
+                    )}
+                  </div>
                 </div>
+              )}
 
-                {evaluation.idm && (
-                  <div className="pt-4 border-t border-gray-800">
-                    <h3 className="text-purple-400 font-bold mb-2">Inducement (IDM)</h3>
-                    <p className="text-xs text-gray-500 mb-1">The pullback level we are waiting for:</p>
-                    <p className="font-mono text-xl text-purple-300">{formatPrice(evaluation.idm.level)}</p>
+              {evaluation.ready && evaluation.signal && (
+                <div className="p-5 bg-green-950/20 border-2 border-green-600 rounded-xl space-y-3">
+                  <div className="flex justify-between items-center border-b border-green-800/50 pb-2">
+                    <h2 className="text-lg font-bold text-green-400">🎯 ENTRY SIGNAL</h2>
+                    <span className={`px-3 py-1 font-bold text-sm rounded ${evaluation.signal.direction === "BUY" ? "bg-green-600 text-black" : "bg-red-600 text-white"}`}>
+                      {evaluation.signal.direction}
+                    </span>
                   </div>
-                )}
-              </div>
-            )}
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div>
+                      <p className="text-xs text-green-500 font-bold mb-1">ENTRY</p>
+                      <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.entry)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-red-500 font-bold mb-1">STOP LOSS</p>
+                      <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.sl)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-400 font-bold mb-1">TP1 (EQ)</p>
+                      <p className="text-lg font-mono text-gray-200">{formatPrice(evaluation.signal.tp1)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-400 font-bold mb-1">TP2 (Opposite)</p>
+                      <p className="text-lg font-mono text-gray-200">{formatPrice(evaluation.signal.tp2)}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
-            {evaluation.ready && evaluation.signal && (
-              <div className="p-6 bg-green-950/30 border-2 border-green-600 rounded-xl space-y-4">
-                <div className="flex justify-between items-center">
-                  <h2 className="text-xl font-bold text-green-400">🎯 ENTRY SIGNAL</h2>
-                  <span className={`px-3 py-1 font-bold rounded ${evaluation.signal.direction === "BUY" ? "bg-green-600 text-black" : "bg-red-600 text-white"}`}>
-                    {evaluation.signal.direction}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-xs text-green-600 font-bold">ENTRY</p>
-                    <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.entry)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-red-500 font-bold">STOP LOSS</p>
-                    <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.sl)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-400 font-bold">TP1 (EQ)</p>
-                    <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.tp1)}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-400 font-bold">TP2 (Opposite)</p>
-                    <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.tp2)}</p>
-                  </div>
-                </div>
-              </div>
-            )}
+            </div>
           </div>
         )}
       </div>
