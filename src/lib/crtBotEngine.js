@@ -1,15 +1,6 @@
 // ============================================================
 // CRT (CANDLE RANGE THEORY) BOT — DETECTOR ENGINE
 // ============================================================
-// Auto-detects the classic CRT sequence from a higher-timeframe
-// range and a lower-timeframe entry series:
-//
-//   RANGE        → H4 candle range (High / Low + 50% equilibrium)
-//   MANIPULATION → M15 sweep of the range extreme + inducement (IDM)
-//   STRUCTURE    → M15 MSS on displacement + the FVG it leaves
-//   ENTRY        → retrace into the POI → enter on the IDM price
-//   DELIVER      → entry / SL / TP1 (equilibrium) / TP2 (opposite extreme)
-// ============================================================
 
 import { computeCe } from "@/lib/liquidityZoneEngine";
 import { computeAtr, findSwings, sessionForEpoch } from "@/lib/liqBotEngine";
@@ -136,8 +127,6 @@ function detectFvg(ltf, mss, side) {
 // ============================================================
 // INDUCEMENT (IDM) — FIXED LOGIC
 // ============================================================
-// The inducement is the internal swing high/low that forms 
-// AFTER the sweep and BEFORE the MSS (the trap).
 function detectIdm(swings, sweep, mss) {
   const s = sweep.index;
   const end = mss ? mss.index : 999999; 
@@ -146,16 +135,16 @@ function detectIdm(swings, sweep, mss) {
     // Look for swing highs that formed AFTER the sweep, but BEFORE the MSS
     const highs = swings.highs.filter((x) => x.index > s && x.index <= end);
     
-    // If we have a valid swing high in this window, grab it. 
-    // If not (e.g., price is currently forming the MSS), grab the most recent high.
-    const idm = highs.length > 0 ? highs[highs.length - 1] : swings.highs[swings.highs.length - 1];
+    // Fallback: if no high formed between sweep and MSS, grab the most recent high before the sweep
+    const fallbackHighs = swings.highs.filter((x) => x.index <= s);
+    const idm = highs.length > 0 ? highs[highs.length - 1] : fallbackHighs[fallbackHighs.length - 1];
     
     return idm ? { level: r2(idm.price), type: "ridm", index: idm.index } : null;
   }
   
-  // Do the same for bullish
   const lows = swings.lows.filter((x) => x.index > s && x.index <= end);
-  const idm = lows.length > 0 ? lows[0] : swings.lows[swings.lows.length - 1];
+  const fallbackLows = swings.lows.filter((x) => x.index <= s);
+  const idm = lows.length > 0 ? lows[0] : fallbackLows[fallbackLows.length - 1];
   
   return idm ? { level: r2(idm.price), type: "sidm", index: idm.index } : null;
 }
@@ -167,7 +156,6 @@ function checkTrigger(ltf, fvg, idm, side, fromIndex) {
   let returned = false;
   let rejected = false;
   
-  // The trigger zone is the FVG or the IDM, whichever we hit first
   const targetZoneHigh = side === "bearish" ? fvg.low : fvg.high;
   
   for (let i = fromIndex + 1; i < ltf.length; i++) {
