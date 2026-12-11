@@ -3,7 +3,6 @@
 // ============================================================
 
 export function evaluateSmartMoneyBot({ htfCandles, ltfCandles }) {
-  // 1. CLEAN DATA
   const htf = htfCandles.filter(c => c && c.high && c.low && c.close);
   const ltf = ltfCandles.filter(c => c && c.high && c.low && c.close);
 
@@ -37,7 +36,7 @@ export function evaluateSmartMoneyBot({ htfCandles, ltfCandles }) {
       warming: false, 
       ready: false, 
       state: "WAITING_FOR_SWEEP", 
-      reason: "Waiting for price to sweep the HTF High or Low.",
+      reason: `Waiting for price to sweep the HTF High (${htfHigh}) or Low (${htfLow}).`,
       htfHigh, htfLow, htfEQ
     };
   }
@@ -65,7 +64,7 @@ export function evaluateSmartMoneyBot({ htfCandles, ltfCandles }) {
       warming: false, 
       ready: false, 
       state: "WAITING_FOR_IDM", 
-      reason: "Sweep found. Waiting for the IDM (pullback trap) to form.",
+      reason: `Sweep at ${sweep.extreme}. Waiting for the IDM pullback trap to form.`,
       sweep, htfHigh, htfLow, htfEQ
     };
   }
@@ -79,27 +78,37 @@ export function evaluateSmartMoneyBot({ htfCandles, ltfCandles }) {
       warming: false,
       ready: false,
       state: "WAITING_FOR_ENTRY",
-      reason: `IDM found at ${idm.level}. Waiting for price to pull back.`,
+      reason: `IDM formed at ${idm.level}. Waiting for price to pull back into the IDM.`,
       sweep, idm, htfHigh, htfLow, htfEQ
     };
   }
 
-  // 6. DELIVER SIGNAL
-  const sl = sweep.side === "bearish" ? sweep.extreme + 2 : sweep.extreme - 2;
+  // 6. DELIVER SIGNAL (Calculated with Raw Precision)
+  // SL is placed just beyond the sweep extreme (plus a small buffer of 10% of the HTF range)
+  const range = htfHigh - htfLow;
+  const buffer = range * 0.1; // 10% buffer
+  
+  const sl = sweep.side === "bearish" ? sweep.extreme + buffer : sweep.extreme - buffer;
   const tp1 = htfEQ;
   const tp2 = sweep.side === "bearish" ? htfLow : htfHigh;
   
+  // Calculate RR
+  const risk = Math.abs(currentPrice - sl);
+  const reward = Math.abs(tp2 - currentPrice);
+  const rr = risk > 0 ? (reward / risk).toFixed(2) : "0";
+
   return {
     warming: false,
     ready: true,
     state: "SIGNAL_READY",
     signal: {
       direction: sweep.side === "bearish" ? "SELL" : "BUY",
-      entry: currentPrice,
-      sl: sl,
-      tp1: tp1,
-      tp2: tp2,
-      idm: idm.level,
+      entry: currentPrice, // Exact current price
+      sl: sl,              // Exact calculated SL
+      tp1: tp1,            // Exact EQ
+      tp2: tp2,            // Exact HTF Extreme
+      idm: idm.level,      // Exact IDM
+      rr: rr,
       sweepLevel: sweep.level
     },
     htfHigh, htfLow, htfEQ

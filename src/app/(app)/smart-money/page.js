@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { formatPrice } from "@/lib/formatNumbers";
 import PairPicker from "@/components/PairPicker";
 import { toDerivSymbol } from "@/lib/derivSymbols";
 import { subscribeCandles } from "@/lib/derivCandles";
@@ -11,6 +10,12 @@ import {
   bridgeConfigured,
 } from "@/lib/mt5Feed";
 import { evaluateSmartMoneyBot } from "@/lib/smartMoneyEngine";
+
+// Custom exact price formatter (shows up to 5 decimals, removing trailing zeros)
+const exactPrice = (val) => {
+  if (val == null) return "—";
+  return Number(val).toFixed(5).replace(/\.?0+$/, "");
+};
 
 const STATUS = {
   idle: { label: "Idle", color: "text-gray-400", dot: "bg-gray-600" },
@@ -156,15 +161,13 @@ export default function SmartMoneyPage() {
 
   const price = evaluation?.signal?.entry ?? (ltfCandles.length ? ltfCandles[ltfCandles.length - 1].close : null);
   const statusInfo = STATUS[conn.state] || STATUS.idle;
-  const mappedSymbol = feed === "deriv" ? toDerivSymbol(pair) : null;
 
-  // Helper to determine stage active status
   const hasSweep = !!evaluation?.sweep;
   const hasIdm = !!evaluation?.idm;
   const isReady = evaluation?.state === "SIGNAL_READY";
 
   return (
-    <main className="min-h-screen p-4 md:p-6 bg-black text-white">
+    <main className="min-h-screen p-4 md:p-6 bg-black text-white font-sans">
       <div className="max-w-5xl mx-auto space-y-5">
         
         {/* Header */}
@@ -177,7 +180,7 @@ export default function SmartMoneyPage() {
           </div>
           <div className="text-right">
             <p className="text-xs text-gray-500">Current Price</p>
-            <p className="text-xl font-mono font-bold text-yellow-400">{formatPrice(price)}</p>
+            <p className="text-xl font-mono font-bold text-yellow-400">{exactPrice(price)}</p>
           </div>
         </div>
 
@@ -255,15 +258,15 @@ export default function SmartMoneyPage() {
                 <div className="space-y-3">
                   <div className="flex justify-between items-center bg-red-950/20 p-2 rounded border border-red-900/30">
                     <span className="text-xs text-red-400">Buy-side Liquidity (BSL)</span>
-                    <span className="font-mono text-red-300">{formatPrice(evaluation.htfHigh)}</span>
+                    <span className="font-mono text-red-300">{exactPrice(evaluation.htfHigh)}</span>
                   </div>
                   <div className="flex justify-between items-center bg-blue-950/20 p-2 rounded border border-blue-900/30">
                     <span className="text-xs text-blue-400">Equilibrium (EQ)</span>
-                    <span className="font-mono text-blue-300">{formatPrice(evaluation.htfEQ)}</span>
+                    <span className="font-mono text-blue-300">{exactPrice(evaluation.htfEQ)}</span>
                   </div>
                   <div className="flex justify-between items-center bg-green-950/20 p-2 rounded border border-green-900/30">
                     <span className="text-xs text-green-400">Sell-side Liquidity (SSL)</span>
-                    <span className="font-mono text-green-300">{formatPrice(evaluation.htfLow)}</span>
+                    <span className="font-mono text-green-300">{exactPrice(evaluation.htfLow)}</span>
                   </div>
                 </div>
               </div>
@@ -303,21 +306,28 @@ export default function SmartMoneyPage() {
               </div>
 
               {evaluation.sweep && (
-                <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl grid grid-cols-2 gap-4">
-                  <div>
-                    <h3 className="text-xs uppercase text-gray-400 font-bold mb-2 tracking-wider">Sweep Info ({activeLtf.key})</h3>
-                    <p className="text-xs text-gray-500">Side</p>
-                    <p className="font-mono text-white mb-2">{evaluation.sweep.side.toUpperCase()}</p>
-                    <p className="text-xs text-gray-500">Extreme Reached</p>
-                    <p className="font-mono text-red-400">{formatPrice(evaluation.sweep.extreme)}</p>
+                <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl grid grid-cols-1 md:grid-cols-2 gap-4">
+                  
+                  <div className="space-y-3 border-r border-gray-800 pr-2">
+                    <h3 className="text-xs uppercase text-amber-400 font-bold tracking-wider">Sweep ({activeLtf.key})</h3>
+                    <div>
+                      <p className="text-xs text-gray-500">Side</p>
+                      <p className="font-mono text-white">{evaluation.sweep.side.toUpperCase()}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Exact Stripped Price</p>
+                      <p className="font-mono text-red-400 text-lg">{exactPrice(evaluation.sweep.extreme)}</p>
+                    </div>
                   </div>
-                  <div>
-                    <h3 className="text-xs uppercase text-gray-400 font-bold mb-2 tracking-wider">Inducement (IDM)</h3>
+
+                  <div className="space-y-3">
+                    <h3 className="text-xs uppercase text-purple-400 font-bold tracking-wider">Inducement (IDM)</h3>
                     {evaluation.idm ? (
-                      <>
-                        <p className="text-xs text-gray-500">Target Price</p>
-                        <p className="font-mono text-purple-300 text-lg">{formatPrice(evaluation.idm.level)}</p>
-                      </>
+                      <div>
+                        <p className="text-xs text-gray-500">Formed At</p>
+                        <p className="font-mono text-purple-300 text-lg">{exactPrice(evaluation.idm.level)}</p>
+                        <p className="text-[10px] text-gray-500 mt-1 italic">Waiting for price to pull back here</p>
+                      </div>
                     ) : (
                       <p className="text-xs text-gray-600 italic">Waiting for IDM to form...</p>
                     )}
@@ -325,30 +335,35 @@ export default function SmartMoneyPage() {
                 </div>
               )}
 
-              {evaluation.ready && evaluation.signal && (
+              {/* Full Signal Ticket */}
+              {isReady && evaluation.signal && (
                 <div className="p-5 bg-green-950/20 border-2 border-green-600 rounded-xl space-y-3">
                   <div className="flex justify-between items-center border-b border-green-800/50 pb-2">
-                    <h2 className="text-lg font-bold text-green-400">🎯 ENTRY SIGNAL</h2>
+                    <h2 className="text-lg font-bold text-green-400">🎯 FULL SIGNAL TICKET</h2>
                     <span className={`px-3 py-1 font-bold text-sm rounded ${evaluation.signal.direction === "BUY" ? "bg-green-600 text-black" : "bg-red-600 text-white"}`}>
                       {evaluation.signal.direction}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                     <div>
-                      <p className="text-xs text-green-500 font-bold mb-1">ENTRY</p>
-                      <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.entry)}</p>
+                      <p className="text-xs text-green-500 font-bold mb-1">ENTRY PRICE</p>
+                      <p className="text-lg font-mono text-white">{exactPrice(evaluation.signal.entry)}</p>
                     </div>
                     <div>
                       <p className="text-xs text-red-500 font-bold mb-1">STOP LOSS</p>
-                      <p className="text-lg font-mono text-white">{formatPrice(evaluation.signal.sl)}</p>
+                      <p className="text-lg font-mono text-white">{exactPrice(evaluation.signal.sl)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-400 font-bold mb-1">RISK:REWARD</p>
+                      <p className="text-lg font-mono text-blue-300">1:{evaluation.signal.rr}</p>
                     </div>
                     <div>
                       <p className="text-xs text-gray-400 font-bold mb-1">TP1 (EQ)</p>
-                      <p className="text-lg font-mono text-gray-200">{formatPrice(evaluation.signal.tp1)}</p>
+                      <p className="text-lg font-mono text-gray-200">{exactPrice(evaluation.signal.tp1)}</p>
                     </div>
                     <div>
                       <p className="text-xs text-gray-400 font-bold mb-1">TP2 (Opposite)</p>
-                      <p className="text-lg font-mono text-gray-200">{formatPrice(evaluation.signal.tp2)}</p>
+                      <p className="text-lg font-mono text-gray-200">{exactPrice(evaluation.signal.tp2)}</p>
                     </div>
                   </div>
                 </div>
