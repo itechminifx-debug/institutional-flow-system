@@ -1,17 +1,6 @@
 // ============================================================
 // LIQUIDITY & INDUCEMENT BOT — DETECTOR ENGINE
 // ============================================================
-// Reads OHLC candles and mechanically detects the L.I.S. sequence:
-//   MAP     → dealing range + CE + draw on liquidity (DOL)
-//   TIME    → kill-zone filter (UTC)
-//   TRAP    → liquidity sweep (ERL) + inducement (IDM)
-//   CONFIRM → MSS on displacement + FVG
-//   TRIGGER → retrace into the FVG + LTF rejection trigger
-//   DELIVER → entry / SL / TP1 / TP2 + RR
-//
-// Emits a graded verdict and, when every gate passes, a trade signal
-// complete with entry, stop loss and take profit levels.
-// ============================================================
 
 import { computeCe } from "@/lib/liquidityZoneEngine";
 
@@ -81,16 +70,26 @@ export function sessionForEpoch(epoch) {
 export function findSwings(candles, k = 2) {
   const highs = [];
   const lows = [];
-  for (let i = k; i < candles.length - k; i++) {
+  
+  // We go up to candles.length - 1 so we can detect swings on the LIVE, most recent candles
+  for (let i = k; i < candles.length - 1; i++) {
     const h = candles[i].high;
     const l = candles[i].low;
     let isHigh = true;
     let isLow = true;
-    for (let j = i - k; j <= i + k; j++) {
-      if (j === i) continue;
+    
+    // Check left side
+    for (let j = i - k; j < i; j++) {
       if (candles[j].high >= h) isHigh = false;
       if (candles[j].low <= l) isLow = false;
     }
+    
+    // Check right side (up to the current candle)
+    for (let j = i + 1; j <= Math.min(i + k, candles.length - 1); j++) {
+      if (candles[j].high >= h) isHigh = false;
+      if (candles[j].low <= l) isLow = false;
+    }
+    
     if (isHigh) highs.push({ index: i, price: h, epoch: candles[i].epoch });
     if (isLow) lows.push({ index: i, price: l, epoch: candles[i].epoch });
   }
