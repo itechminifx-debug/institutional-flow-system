@@ -183,6 +183,7 @@ const GROUPS = [
     links: [
       { href: "/bot", label: "L&I Bot" },
       { href: "/crt-bot", label: "CRT Bot" },
+      { href: "/smart-money", label: "Smart Money Bot" }, // 👈 NEW BOT ADDED HERE
       { href: "/forex-scanner", label: "Forex Scanner" },
     ],
   },
@@ -256,7 +257,7 @@ export default function Sidebar() {
             const isLqeGroup = group.title === "LQE System";
             const isFwtGroup = group.title === "FWT System";
             const isApxGroup = group.title === "APX System"; 
-            const isCrtGroup = group.title === "CRT System"; // 👈 Added CRT
+            const isCrtGroup = group.title === "CRT System"; 
             const isAdsGroup = group.title === "ADS System";
             const isAmsGroup = group.title === "AMS System";
             const isLayersGroup = group.title === "Layers System";
@@ -295,7 +296,7 @@ export default function Sidebar() {
                       : isApxGroup
                       ? "text-yellow-400"
                       : isCrtGroup
-                      ? "text-teal-400" // 👈 CRT Accent
+                      ? "text-teal-400" 
                       : isAdsGroup
                       ? "text-amber-400"
                       : isAmsGroup
@@ -339,7 +340,7 @@ export default function Sidebar() {
                         : isApxGroup
                         ? "pl-2 border-l-2 border-yellow-800/60 ml-2"
                         : isCrtGroup
-                        ? "pl-2 border-l-2 border-teal-800/60 ml-2" // 👈 CRT Border
+                        ? "pl-2 border-l-2 border-teal-800/60 ml-2" 
                         : isAdsGroup
                         ? "pl-2 border-l-2 border-amber-800/60 ml-2"
                         : isAmsGroup
@@ -371,7 +372,7 @@ export default function Sidebar() {
                               : isApxGroup
                               ? "bg-yellow-600 text-white font-medium"
                               : isCrtGroup
-                              ? "bg-teal-600 text-white font-medium" // 👈 CRT Active
+                              ? "bg-teal-600 text-white font-medium"
                               : isLisGroup
                               ? "bg-rose-600 text-white font-medium"
                               : isBotGroup
