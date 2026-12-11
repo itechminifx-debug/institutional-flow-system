@@ -65,7 +65,7 @@ export function sessionForEpoch(epoch) {
 }
 
 // ============================================================
-// FRACTAL SWINGS
+// FRACTAL SWINGS (FIXED TO INCLUDE LIVE CANDLES)
 // ============================================================
 export function findSwings(candles, k = 2) {
   const highs = [];
@@ -107,7 +107,6 @@ export function detectSweep(candles, swings, lookback = 15) {
     const priorHighs = swings.highs.filter((s) => s.index <= i - 2);
     const priorLows = swings.lows.filter((s) => s.index <= i - 2);
 
-    // Buy-side liquidity taken: pierced an old high then closed back below it.
     const bsl = priorHighs
       .filter((s) => c.high > s.price && c.close < s.price)
       .sort((a, b) => b.price - a.price)[0];
@@ -115,7 +114,6 @@ export function detectSweep(candles, swings, lookback = 15) {
       return { index: i, type: "bsl", side: "bearish", levelSwept: r2(bsl.price), extreme: r2(c.high) };
     }
 
-    // Sell-side liquidity taken: pierced an old low then closed back above it.
     const ssl = priorLows
       .filter((s) => c.low < s.price && c.close > s.price)
       .sort((a, b) => a.price - b.price)[0];

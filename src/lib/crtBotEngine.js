@@ -9,7 +9,6 @@ export const CRT_BOT_MIN_RR = 2.0;
 export const CRT_BOT_MIN_HTF = 8;
 export const CRT_BOT_MIN_LTF = 30;
 
-// Fixed pairing for this bot: 4H range, 15M entry.
 export const CRT_RANGE_TF = "H4";
 export const CRT_ENTRY_TF = "M15";
 
@@ -26,9 +25,6 @@ function scoreOf(gates) {
   };
 }
 
-// ============================================================
-// RANGE — the CRT range from the higher timeframe
-// ============================================================
 function crtRangeFromHtf(htf, count = 1) {
   const closed = htf.slice(0, Math.max(0, htf.length - 1));
   if (closed.length < count) return null;
@@ -49,16 +45,12 @@ function crtRangeFromHtf(htf, count = 1) {
   };
 }
 
-// ============================================================
-// MANIPULATION — M15 sweep of a range extreme
-// ============================================================
 function detectCrtSweep(ltf, range, lookback = 24) {
   const start = Math.max(1, ltf.length - lookback);
   for (let i = ltf.length - 1; i >= start; i--) {
     const c = ltf[i];
-    if (c.epoch < range.endEpoch) continue; // must be after the range candle
+    if (c.epoch < range.endEpoch) continue;
 
-    // Took buy-side (above CRT high) then closed back inside → bearish.
     if (c.high > range.high && c.close < range.high) {
       return {
         index: i,
@@ -69,7 +61,6 @@ function detectCrtSweep(ltf, range, lookback = 24) {
         epoch: c.epoch,
       };
     }
-    // Took sell-side (below CRT low) then closed back inside → bullish.
     if (c.low < range.low && c.close > range.low) {
       return {
         index: i,
@@ -84,9 +75,6 @@ function detectCrtSweep(ltf, range, lookback = 24) {
   return null;
 }
 
-// ============================================================
-// STRUCTURE — MSS on displacement + the FVG it leaves
-// ============================================================
 function detectMss(ltf, swings, sweep) {
   const s = sweep.index;
   if (sweep.side === "bearish") {
@@ -132,13 +120,9 @@ function detectIdm(swings, sweep, mss) {
   const end = mss ? mss.index : 999999; 
 
   if (sweep.side === "bearish") {
-    // Look for swing highs that formed AFTER the sweep, but BEFORE the MSS
     const highs = swings.highs.filter((x) => x.index > s && x.index <= end);
-    
-    // Fallback: if no high formed between sweep and MSS, grab the most recent high before the sweep
     const fallbackHighs = swings.highs.filter((x) => x.index <= s);
     const idm = highs.length > 0 ? highs[highs.length - 1] : fallbackHighs[fallbackHighs.length - 1];
-    
     return idm ? { level: r2(idm.price), type: "ridm", index: idm.index } : null;
   }
   
@@ -149,13 +133,9 @@ function detectIdm(swings, sweep, mss) {
   return idm ? { level: r2(idm.price), type: "sidm", index: idm.index } : null;
 }
 
-// ============================================================
-// TRIGGER — Retracement into POI
-// ============================================================
 function checkTrigger(ltf, fvg, idm, side, fromIndex) {
   let returned = false;
   let rejected = false;
-  
   const targetZoneHigh = side === "bearish" ? fvg.low : fvg.high;
   
   for (let i = fromIndex + 1; i < ltf.length; i++) {
@@ -172,9 +152,6 @@ function checkTrigger(ltf, fvg, idm, side, fromIndex) {
   return { returned, rejected };
 }
 
-// ============================================================
-// FULL EVALUATION
-// ============================================================
 export function evaluateCrtBot({
   htfCandles,
   ltfCandles,
@@ -217,10 +194,7 @@ export function evaluateCrtBot({
   const sweep = range ? detectCrtSweep(ltf, range) : null;
   const side = sweep ? sweep.side : null;
   
-  // 1. Find MSS first
   const mss = sweep ? detectMss(ltf, swings, sweep) : null;
-  
-  // 2. Use MSS to bound the IDM search
   const idm = sweep ? detectIdm(swings, sweep, mss) : null;
   
   const fvg = sweep && mss ? detectFvg(ltf, mss, side) : null;
@@ -229,7 +203,6 @@ export function evaluateCrtBot({
     ? checkTrigger(ltf, fvg, idm, side, Math.max(mss.index, fvg.at))
     : { returned: false, rejected: false };
 
-  // ---- RANGE ----
   const rangeStep = scoreOf([
     {
       key: "range",
@@ -241,7 +214,6 @@ export function evaluateCrtBot({
     },
   ]);
 
-  // ---- MANIPULATION ----
   const manipulation = scoreOf([
     {
       key: "sweep",
@@ -269,7 +241,6 @@ export function evaluateCrtBot({
     },
   ]);
 
-  // ---- STRUCTURE ----
   const structure = scoreOf([
     {
       key: "mss",
@@ -285,7 +256,6 @@ export function evaluateCrtBot({
     },
   ]);
 
-  // ---- ENTRY ----
   const entryStep = scoreOf([
     {
       key: "poi",
@@ -307,13 +277,11 @@ export function evaluateCrtBot({
     },
   ]);
 
-  // ---- DELIVER ----
   let trade = null;
   if (range && side && fvg) {
     const rangeSize = range.high - range.low;
     const buffer = Math.max(rangeSize * 0.05, atr * 0.2);
 
-    // Entry prefers the inducement price; falls back to the FVG midpoint.
     let entry = idm ? idm.level : null;
     let entrySource = "idm";
     const fvgMid = computeCe(fvg.high, fvg.low);
