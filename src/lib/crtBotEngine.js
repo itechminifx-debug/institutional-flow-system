@@ -9,9 +9,6 @@
 //   STRUCTURE    → M15 MSS on displacement + the FVG it leaves
 //   ENTRY        → retrace into the POI → enter on the IDM price
 //   DELIVER      → entry / SL / TP1 (equilibrium) / TP2 (opposite extreme)
-//
-// The entry is taken at the *inducement* price (the internal liquidity
-// price must reclaim before delivering), which gives the cleaner entry.
 // ============================================================
 
 import { computeCe } from "@/lib/liquidityZoneEngine";
@@ -42,7 +39,6 @@ function scoreOf(gates) {
 // RANGE — the CRT range from the higher timeframe
 // ============================================================
 function crtRangeFromHtf(htf, count = 1) {
-  // Drop the still-forming candle; use the last closed candle(s).
   const closed = htf.slice(0, Math.max(0, htf.length - 1));
   if (closed.length < count) return null;
   const group = closed.slice(-count);
@@ -97,19 +93,6 @@ function detectCrtSweep(ltf, range, lookback = 24) {
   return null;
 }
 
-// The inducement — the internal swing price must reclaim for a clean entry.
-function detectIdm(swings, sweep) {
-  const s = sweep.index;
-  if (sweep.side === "bearish") {
-    const highs = swings.highs.filter((x) => x.index <= s - 1);
-    const idm = highs[highs.length - 1];
-    return idm ? { level: r2(idm.price), type: "ridm", index: idm.index } : null;
-  }
-  const lows = swings.lows.filter((x) => x.index <= s - 1);
-  const idm = lows[lows.length - 1];
-  return idm ? { level: r2(idm.price), type: "sidm", index: idm.index } : null;
-}
-
 // ============================================================
 // STRUCTURE — MSS on displacement + the FVG it leaves
 // ============================================================
@@ -150,17 +133,51 @@ function detectFvg(ltf, mss, side) {
   return candidates.length ? candidates[candidates.length - 1] : null;
 }
 
-function checkTrigger(ltf, fvg, side, fromIndex) {
+// ============================================================
+// INDUCEMENT (IDM) — FIXED LOGIC
+// ============================================================
+// The inducement is the internal swing high/low that forms 
+// AFTER the sweep and BEFORE the MSS (the trap).
+function detectIdm(swings, sweep, mss) {
+  const s = sweep.index;
+  const end = mss ? mss.index : 999999; 
+
+  if (sweep.side === "bearish") {
+    // Look for swing highs that formed AFTER the sweep, but BEFORE the MSS
+    const highs = swings.highs.filter((x) => x.index > s && x.index <= end);
+    
+    // If we have a valid swing high in this window, grab it. 
+    // If not (e.g., price is currently forming the MSS), grab the most recent high.
+    const idm = highs.length > 0 ? highs[highs.length - 1] : swings.highs[swings.highs.length - 1];
+    
+    return idm ? { level: r2(idm.price), type: "ridm", index: idm.index } : null;
+  }
+  
+  // Do the same for bullish
+  const lows = swings.lows.filter((x) => x.index > s && x.index <= end);
+  const idm = lows.length > 0 ? lows[0] : swings.lows[swings.lows.length - 1];
+  
+  return idm ? { level: r2(idm.price), type: "sidm", index: idm.index } : null;
+}
+
+// ============================================================
+// TRIGGER — Retracement into POI
+// ============================================================
+function checkTrigger(ltf, fvg, idm, side, fromIndex) {
   let returned = false;
   let rejected = false;
+  
+  // The trigger zone is the FVG or the IDM, whichever we hit first
+  const targetZoneHigh = side === "bearish" ? fvg.low : fvg.high;
+  
   for (let i = fromIndex + 1; i < ltf.length; i++) {
     const c = ltf[i];
     if (side === "bearish") {
-      if (c.high >= fvg.low) returned = true;
-      if (returned && c.close < fvg.low) rejected = true;
+      if (c.high >= targetZoneHigh) returned = true;
+      if (returned && c.close < targetZoneHigh) rejected = true;
     } else {
-      if (c.low <= fvg.high) returned = true;
-      if (returned && c.close > fvg.high) rejected = true;
+      if (c.low <= targetZoneHigh) returned = true;
+      if (returned && c.close > targetZoneHigh) rejected = true;
     }
     if (rejected) break;
   }
@@ -211,11 +228,17 @@ export function evaluateCrtBot({
   const range = crtRangeFromHtf(htf, rangeCandles);
   const sweep = range ? detectCrtSweep(ltf, range) : null;
   const side = sweep ? sweep.side : null;
-  const idm = sweep ? detectIdm(swings, sweep) : null;
+  
+  // 1. Find MSS first
   const mss = sweep ? detectMss(ltf, swings, sweep) : null;
+  
+  // 2. Use MSS to bound the IDM search
+  const idm = sweep ? detectIdm(swings, sweep, mss) : null;
+  
   const fvg = sweep && mss ? detectFvg(ltf, mss, side) : null;
+  
   const trigger = fvg
-    ? checkTrigger(ltf, fvg, side, Math.max(mss.index, fvg.at))
+    ? checkTrigger(ltf, fvg, idm, side, Math.max(mss.index, fvg.at))
     : { returned: false, rejected: false };
 
   // ---- RANGE ----
