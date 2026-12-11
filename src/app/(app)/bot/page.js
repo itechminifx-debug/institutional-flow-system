@@ -609,7 +609,7 @@ export default function BotPage() {
             </li>
             <li>Swings are found with a fractal scan; the dealing range gives the CE and the DOL.</li>
             <li>A <strong>sweep</strong> = price pierces an old swing then closes back inside it.</li>
-            <li><strong>IDM</strong> = the last minor swing that baited the move before the sweep.</li>
+            <li><strong>IDM</strong> = the minor swing that forms <em>after</em> the sweep to trap early entries.</li>
             <li><strong>MSS</strong> = a close through the prior structural swing, leaving an <strong>FVG</strong>.</li>
             <li>Entry = FVG midpoint; SL = beyond the IDM/sweep; TP1 = 50% CE; TP2 = the DOL.</li>
             <li>Everything must align <em>and</em> R:R ≥ {BOT_MIN_RR}:1 before a signal fires.</li>
