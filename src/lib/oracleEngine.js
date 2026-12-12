@@ -24,7 +24,7 @@ export function evaluateOracleBot({ candles, killzonesEnabled = true }) {
   const isBullishTrend = ema50 > ema200;
   const isBearishTrend = ema50 < ema200;
 
-  // 2. MARKET STRUCTURE (MSS & Swings)
+  // 2. MARKET STRUCTURE (Recent Highs/Lows)
   const currentPrice = bars[bars.length - 1].close;
   const recentHigh = Math.max(...bars.slice(-20).map(c => c.high));
   const recentLow = Math.min(...bars.slice(-20).map(c => c.low));
@@ -56,7 +56,7 @@ export function evaluateOracleBot({ candles, killzonesEnabled = true }) {
   const hour = new Date(bars[bars.length - 1].epoch * 1000).getUTCHours();
   const isLondon = hour >= 7 && hour <= 10;
   const isNY = hour >= 12 && hour <= 15;
-  const isKillzone = !killzonesEnabled || isLondon || isNY; // If disabled, always true
+  const isKillzone = !killzonesEnabled || isLondon || isNY; 
 
   // 6. ORACLE CONFLUENCE CHECK
   const reasons = [];
@@ -66,10 +66,10 @@ export function evaluateOracleBot({ candles, killzonesEnabled = true }) {
   else if (isBearishTrend) { reasons.push("Trend: BEARISH (EMA 50 < 200)"); score += 25; }
   else { reasons.push("Trend: RANGING / CHOPPY"); }
 
-  if (sweep) { reasons.push(`Liquidity: ${sweep.side.toUpperCase()} Sweep at ${sweep.extreme}`); score += 25; }
+  if (sweep) { reasons.push(`Liquidity: ${sweep.side.toUpperCase()} Sweep at ${sweep.extreme.toFixed(5)}`); score += 25; }
   else { reasons.push("Liquidity: No recent sweep detected."); }
 
-  if (fvg) { reasons.push(`FVG: ${fvg.side.toUpperCase()} gap at ${fvg.high} - ${fvg.low}`); score += 25; }
+  if (fvg) { reasons.push(`FVG: ${fvg.side.toUpperCase()} gap at ${fvg.high.toFixed(5)} - ${fvg.low.toFixed(5)}`); score += 25; }
   else { reasons.push("FVG: No unfilled gaps near price."); }
 
   if (isKillzone) { reasons.push(`Session: Inside Killzone (${hour}:00 UTC)`); score += 25; }
@@ -80,7 +80,6 @@ export function evaluateOracleBot({ candles, killzonesEnabled = true }) {
   let status = "WAITING";
 
   if (score === 100) {
-    // ALL ALIGNED: Trend + Sweep + FVG + Killzone
     if (isBullishTrend && sweep?.side === "bullish" && fvg?.side === "bullish") {
       signal = {
         direction: "BUY",
