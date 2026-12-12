@@ -183,7 +183,7 @@ const GROUPS = [
     links: [
       { href: "/bot", label: "L&I Bot" },
       { href: "/crt-bot", label: "CRT Bot" },
-      { href: "/smc-crt", label: "SMC + CRT Bot" },  // 👈 NEW BOT ADDED HERE
+      { href: "/smart-money", label: "SMC + CRT Bot" },  // 👈 NEW BOT ADDED HERE
       { href: "/forex-scanner", label: "Forex Scanner" },
     ],
   },
