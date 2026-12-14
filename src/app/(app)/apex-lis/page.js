@@ -45,7 +45,10 @@ export default function ApexLisPage() {
     let cancelled = false;
     async function load() {
       if (!bridgeConfigured()) return;
-      try { const list = await fetchSymbols(); if (!cancelled) setMt5Symbols(list); } catch (e) {}
+      try {
+        const list = await fetchSymbols();
+        if (!cancelled) setMt5Symbols(list);
+      } catch (e) {}
     }
     load();
     return () => { cancelled = true; };
@@ -60,12 +63,19 @@ export default function ApexLisPage() {
 
   const start = useCallback(() => {
     if (running) return;
-    setHtfCandles([]); setLtfCandles([]);
+    setHtfCandles([]);
+    setLtfCandles([]);
     setRunning(true);
 
     if (feed === "mt5") {
-      htfRef.current = subscribeMt5Candles({ symbol, timeframe: htfTf, count: 100, onCandles: setHtfCandles, onStatus: setConn });
-      ltfRef.current = subscribeMt5Candles({ symbol, timeframe: ltfTf, count: 300, onCandles: setLtfCandles, onStatus: setConn });
+      htfRef.current = subscribeMt5Candles({
+        symbol, timeframe: htfTf, count: 100,
+        onCandles: setHtfCandles, onStatus: setConn,
+      });
+      ltfRef.current = subscribeMt5Candles({
+        symbol, timeframe: ltfTf, count: 300,
+        onCandles: setLtfCandles, onStatus: setConn,
+      });
     } else {
       const granHtf = htfTf === "H4" ? 14400 : htfTf === "H1" ? 3600 : 86400;
       const granLtf = ltfTf === "M15" ? 900 : ltfTf === "M5" ? 300 : 60;
@@ -82,10 +92,19 @@ export default function ApexLisPage() {
   const statusInfo = STATUS[conn.state] || STATUS.idle;
   const price = ltfCandles.length ? ltfCandles[ltfCandles.length - 1].close : null;
 
-  const renderPool = (pool, color) => (
-    <div key={pool.level + "-" + pool.index} className={`flex justify-between items-center text-xs p-1.5 rounded ${pool.swept ? "bg-gray-800/40 text-gray-500" : color}`}>
+  const renderPool = (pool, colorClass) => (
+    <div
+      key={`${pool.type}-${pool.level}-${pool.index}`}
+      className={`flex justify-between items-center text-xs p-1.5 rounded ${
+        pool.swept
+          ? "bg-gray-800/40 text-gray-500"
+          : colorClass
+      }`}
+    >
       <span className="font-mono">{exactPrice(pool.level)}</span>
-      <span className={`font-bold ${pool.swept ? "text-gray-500" : "text-amber-400"}`}>{pool.swept ? "SWEPT ✓" : "UNTAPPED"}</span>
+      <span className={`font-bold ${pool.swept ? "text-gray-500" : "text-amber-400"}`}>
+        {pool.swept ? "SWEPT ✓" : "UNTAPPED"}
+      </span>
     </div>
   );
 
@@ -96,7 +115,7 @@ export default function ApexLisPage() {
           <div>
             <h1 className="text-2xl font-bold text-cyan-400">💧 APEX LIS Bot</h1>
             <p className="text-gray-400 text-sm mt-1">
-              Full Liquidity Map (ERL + IRL) → DOL Sweep → IDM → MSS → FVG → Entry · {rangeCandles} {htfTf} range
+              Full Liquidity Map (BSL / SSL / ERL / IRL) → DOL Sweep → IDM → MSS → FVG → Entry
             </p>
           </div>
           <div className="text-right">
@@ -113,32 +132,42 @@ export default function ApexLisPage() {
               <button onClick={() => setFeed("deriv")} className={`flex-1 text-xs px-2 py-2 rounded-lg border ${feed === "deriv" ? "bg-rose-700 border-rose-500 text-white font-bold" : "bg-black border-gray-700 text-gray-300"}`}>Deriv</button>
             </div>
           </div>
+
           <div className="md:col-span-2">
             <label className="block text-xs text-gray-400 mb-1">Symbol</label>
             {mt5Symbols.length > 0 && feed === "mt5" ? (
               <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono">
-                {mt5Symbols.map(s => <option key={s.name} value={s.name}>{s.name}</option>)}
+                {mt5Symbols.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
               </select>
             ) : (
               <input value={symbol} onChange={(e) => setSymbol(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm font-mono" />
             )}
           </div>
+
           <div>
             <label className="block text-xs text-gray-400 mb-1">HTF</label>
             <select value={htfTf} onChange={(e) => setHtfTf(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value="D1">D1</option><option value="H4">H4</option><option value="H1">H1</option>
+              <option value="D1">D1</option>
+              <option value="H4">H4</option>
+              <option value="H1">H1</option>
             </select>
           </div>
+
           <div>
             <label className="block text-xs text-gray-400 mb-1">LTF</label>
             <select value={ltfTf} onChange={(e) => setLtfTf(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value="M15">M15</option><option value="M5">M5</option><option value="M1">M1</option>
+              <option value="M15">M15</option>
+              <option value="M5">M5</option>
+              <option value="M1">M1</option>
             </select>
           </div>
+
           <div>
             <label className="block text-xs text-gray-400 mb-1">Range Candles</label>
             <select value={rangeCandles} onChange={(e) => setRangeCandles(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value={1}>1</option><option value={2}>2</option><option value={3}>3</option>
+              <option value={1}>1 Candle</option>
+              <option value={2}>2 Candles</option>
+              <option value={3}>3 Candles</option>
             </select>
           </div>
 
@@ -180,11 +209,13 @@ export default function ApexLisPage() {
                     <div className="flex justify-between"><span className="text-green-400">Range Low</span><span className="font-mono text-green-300">{exactPrice(evaluation.rangeLow)}</span></div>
                   </div>
                 </div>
+
                 <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl space-y-2 text-xs">
                   <div className="flex justify-between"><span className="text-gray-500">Bias</span><span className={`font-bold ${evaluation.bias === "BULLISH" ? "text-green-400" : evaluation.bias === "BEARISH" ? "text-red-400" : "text-gray-300"}`}>{evaluation.bias}</span></div>
                   <div className="flex justify-between"><span className="text-gray-500">Zone</span><span className="font-bold text-gray-200">{evaluation.inPremium ? "PREMIUM" : "DISCOUNT"}</span></div>
                   <div className="flex justify-between"><span className="text-gray-500">Session</span><span className={`font-bold ${evaluation.session.isKillzone ? "text-green-400" : "text-yellow-500"}`}>{evaluation.session.label}</span></div>
                 </div>
+
                 <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
                   <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Sequence</h3>
                   <div className="space-y-1 text-xs">
@@ -200,37 +231,37 @@ export default function ApexLisPage() {
               <div className="lg:col-span-2 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="p-4 bg-gray-900 border border-red-900/40 rounded-xl space-y-3">
-                    <h3 className="text-sm font-bold text-red-400">🔴 Buy-Side Liquidity</h3>
+                    <h3 className="text-sm font-bold text-red-400">🔴 Buy-Side Liquidity (BSL)</h3>
                     <div>
                       <p className="text-[10px] uppercase text-amber-500 font-bold mb-1">External Range (ERL)</p>
                       <div className="space-y-1 max-h-36 overflow-y-auto">
                         {evaluation.liquidityMap.bsl.erl.length === 0 && <p className="text-xs text-gray-600">None</p>}
-                        {evaluation.liquidityMap.bsl.erl.map(p => renderPool(p, "bg-red-950/20 border border-red-900/40 text-red-300"))}
+                        {evaluation.liquidityMap.bsl.erl.map((p) => renderPool(p, "bg-red-950/20 border border-red-900/40 text-red-300"))}
                       </div>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-gray-500 font-bold mb-1">Internal Range (IRL)</p>
                       <div className="space-y-1 max-h-36 overflow-y-auto">
                         {evaluation.liquidityMap.bsl.irl.length === 0 && <p className="text-xs text-gray-600">None</p>}
-                        {evaluation.liquidityMap.bsl.irl.map(p => renderPool(p, "bg-red-950/10 border border-red-900/20 text-red-400"))}
+                        {evaluation.liquidityMap.bsl.irl.map((p) => renderPool(p, "bg-red-950/10 border border-red-900/20 text-red-400"))}
                       </div>
                     </div>
                   </div>
 
                   <div className="p-4 bg-gray-900 border border-green-900/40 rounded-xl space-y-3">
-                    <h3 className="text-sm font-bold text-green-400">🟢 Sell-Side Liquidity</h3>
+                    <h3 className="text-sm font-bold text-green-400">🟢 Sell-Side Liquidity (SSL)</h3>
                     <div>
                       <p className="text-[10px] uppercase text-amber-500 font-bold mb-1">External Range (ERL)</p>
                       <div className="space-y-1 max-h-36 overflow-y-auto">
                         {evaluation.liquidityMap.ssl.erl.length === 0 && <p className="text-xs text-gray-600">None</p>}
-                        {evaluation.liquidityMap.ssl.erl.map(p => renderPool(p, "bg-green-950/20 border border-green-900/40 text-green-300"))}
+                        {evaluation.liquidityMap.ssl.erl.map((p) => renderPool(p, "bg-green-950/20 border border-green-900/40 text-green-300"))}
                       </div>
                     </div>
                     <div>
                       <p className="text-[10px] uppercase text-gray-500 font-bold mb-1">Internal Range (IRL)</p>
                       <div className="space-y-1 max-h-36 overflow-y-auto">
                         {evaluation.liquidityMap.ssl.irl.length === 0 && <p className="text-xs text-gray-600">None</p>}
-                        {evaluation.liquidityMap.ssl.irl.map(p => renderPool(p, "bg-green-950/10 border border-green-900/20 text-green-400"))}
+                        {evaluation.liquidityMap.ssl.irl.map((p) => renderPool(p, "bg-green-950/10 border border-green-900/20 text-green-400"))}
                       </div>
                     </div>
                   </div>
@@ -238,7 +269,11 @@ export default function ApexLisPage() {
               </div>
             </div>
 
-            <div className={`p-4 rounded-xl border ${evaluation.state === "SIGNAL_READY" ? "bg-green-950/30 border-green-700 text-green-300" : "bg-gray-900 border-gray-800 text-gray-400"}`}>
+            <div className={`p-4 rounded-xl border ${
+              evaluation.state === "SIGNAL_READY"
+                ? "bg-green-950/30 border-green-700 text-green-300"
+                : "bg-gray-900 border-gray-800 text-gray-400"
+            }`}>
               <p className="text-sm font-bold">{evaluation.state.replace(/_/g, " ")}</p>
               <p className="text-xs mt-1 opacity-80">{evaluation.reason}</p>
             </div>
@@ -247,7 +282,13 @@ export default function ApexLisPage() {
               <div className="p-5 bg-green-950/20 border-2 border-green-600 rounded-xl space-y-3">
                 <div className="flex justify-between items-center border-b border-green-800/50 pb-2">
                   <h2 className="text-lg font-bold text-green-400">🎯 APEX SIGNAL</h2>
-                  <span className={`px-3 py-1 font-bold text-sm rounded ${evaluation.signal.direction === "BUY" ? "bg-green-600 text-black" : "bg-red-600 text-white"}`}>{evaluation.signal.direction}</span>
+                  <span className={`px-3 py-1 font-bold text-sm rounded ${
+                    evaluation.signal.direction === "BUY"
+                      ? "bg-green-600 text-black"
+                      : "bg-red-600 text-white"
+                  }`}>
+                    {evaluation.signal.direction}
+                  </span>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                   <div><p className="text-xs text-green-500 font-bold">ENTRY</p><p className="font-mono text-white">{exactPrice(evaluation.signal.entry)}</p></div>

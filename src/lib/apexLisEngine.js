@@ -1,5 +1,6 @@
 // ============================================================
-// APEX LIS ENGINE — FULL LIQUIDITY MAP (ERL + IRL) + DOL SWEEP
+// APEX LIS ENGINE — FULL LIQUIDITY MAP (BSL/SSL + ERL/IRL) + DOL
+// Strictly follows the Liquidity & Inducement doctrine.
 // ============================================================
 
 function getSession(epoch) {
@@ -16,7 +17,8 @@ function getSession(epoch) {
 }
 
 function findSwings(candles, k = 2) {
-  const highs = [], lows = [];
+  const highs = [];
+  const lows = [];
   if (!Array.isArray(candles) || candles.length < k * 2 + 1) return { highs, lows };
   for (let i = k; i < candles.length - k; i++) {
     const cur = candles[i];
@@ -35,14 +37,14 @@ function findSwings(candles, k = 2) {
   return { highs, lows };
 }
 
-// Classify liquidity pools into ERL (external) and IRL (internal)
-// ERL = range highs / range lows (outside the dealing range)
-// IRL = internal swings / inducement / FVG levels inside the range
+// Build full liquidity map:
+// ERL = pools at or beyond the dealing range extremes
+// IRL = pools inside the dealing range
+// Each pool marked SWEPT if any later M15 candle wicks past + closes back inside.
 function buildFullLiquidityMap(ltfSwings, ltf, rangeHigh, rangeLow, currentPrice) {
   const pools = [];
 
   const addPool = (type, level, index, epoch, zone) => {
-    // Determine if swept by any later M15 candle (close back inside)
     let swept = false, sweptAt = null;
     for (let i = index + 2; i < ltf.length; i++) {
       if (!ltf[i]) continue;
@@ -56,14 +58,16 @@ function buildFullLiquidityMap(ltfSwings, ltf, rangeHigh, rangeLow, currentPrice
     pools.push({
       type, level, index, epoch, zone,
       swept, sweptAt,
-      distance: currentPrice != null
-        ? (type === "BSL" ? level - currentPrice : currentPrice - level)
-        : null,
+      distance:
+        currentPrice != null
+          ? type === "BSL"
+            ? level - currentPrice
+            : currentPrice - level
+          : null,
     });
   };
 
   ltfSwings.highs.forEach((h) => {
-    // External if at/above range high, else internal
     const zone = h.price >= rangeHigh ? "ERL" : "IRL";
     addPool("BSL", h.price, h.index, h.epoch, zone);
   });
@@ -97,7 +101,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   const currentPrice = last.close;
   const session = getSession(last.epoch || Math.floor(Date.now() / 1000));
 
-  // ── Range from CLOSED HTF candles only ──
+  // ① DEALING RANGE — closed HTF candles only
   const closedHtf = htf.slice(0, htf.length - 1);
   const group = closedHtf.slice(-rangeCandles);
   if (group.length < rangeCandles) {
@@ -109,7 +113,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   const inPremium = currentPrice > ce;
   const inDiscount = currentPrice < ce;
 
-  // ── Bias ──
+  // ② BIAS
   const htfSwings = findSwings(htf, 2);
   let bias = "NEUTRAL";
   if (htfSwings.highs.length >= 2 && htfSwings.lows.length >= 2) {
@@ -121,11 +125,11 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     else if (lastH < prevH && lastL < prevL) bias = "BEARISH";
   }
 
-  // ── Full liquidity map ──
+  // ③ FULL LIQUIDITY MAP
   const ltfSwings = findSwings(ltf, 2);
   const liquidityMap = buildFullLiquidityMap(ltfSwings, ltf, rangeHigh, rangeLow, currentPrice);
 
-  // ── DOL = nearest UNTAPPED ERL pool in bias direction ──
+  // ④ DOL = nearest UNTAPPED ERL in bias direction
   let dol = null;
   if (bias === "BULLISH") {
     const erlAbove = liquidityMap.bsl.erl.filter((p) => !p.swept && p.level > currentPrice);
@@ -138,13 +142,13 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   if (!dol) {
     return {
       warming: false, ready: false, state: "NO_DOL",
-      reason: "No external DOL found in the bias direction.",
+      reason: "No untapped external liquidity (DOL) in the bias direction.",
       rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
       liquidityMap, session, rangeCandles,
     };
   }
 
-  // ── DOL sweep confirmed on M15 ──
+  // ⑤ DOL SWEEP — M15 wick past + close back inside
   let dolSweep = null;
   for (let i = ltf.length - 2; i > ltf.length - 40 && i > 1; i--) {
     const c = ltf[i];
@@ -162,20 +166,21 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   if (!dolSweep) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_DOL_SWEEP",
-      reason: `DOL (${dol.type} @ ${dol.level}) — waiting for M15 close-back-inside sweep.`,
+      reason: `DOL (${dol.type} @ ${dol.level}) identified. Waiting for M15 close-back-inside sweep.`,
       rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
       dol, liquidityMap, session, rangeCandles,
     };
   }
 
-  // ── IDM in correct zone ──
+  // ⑥ INDUCEMENT — in correct zone
   let idm = null;
   if (dolSweep.side === "bearish") {
     for (let i = ltf.length - 2; i > dolSweep.index + 1; i--) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.high > a.high && b.high > c.high && b.high > ce) {
-        idm = { level: b.high, index: i, type: "RIDM" }; break;
+        idm = { level: b.high, index: i, type: "RIDM" };
+        break;
       }
     }
   } else {
@@ -183,7 +188,8 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.low < a.low && b.low < c.low && b.low < ce) {
-        idm = { level: b.low, index: i, type: "SIDM" }; break;
+        idm = { level: b.low, index: i, type: "SIDM" };
+        break;
       }
     }
   }
@@ -197,7 +203,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     };
   }
 
-  // ── MSS + FVG ──
+  // ⑦ MSS + FVG
   let mss = null, fvg = null;
   if (dolSweep.side === "bearish") {
     const lowsBefore = ltfSwings.lows.filter((l) => l.index < dolSweep.index && l.index > dolSweep.index - 20);
@@ -207,7 +213,8 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
         mss = { index: i, level: refLow };
         for (let j = i; j < Math.min(i + 5, ltf.length); j++) {
           if (j >= 2 && ltf[j] && ltf[j - 2] && ltf[j - 2].low > ltf[j].high) {
-            fvg = { high: ltf[j - 2].low, low: ltf[j].high }; break;
+            fvg = { high: ltf[j - 2].low, low: ltf[j].high };
+            break;
           }
         }
         break;
@@ -221,7 +228,8 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
         mss = { index: i, level: refHigh };
         for (let j = i; j < Math.min(i + 5, ltf.length); j++) {
           if (j >= 2 && ltf[j] && ltf[j - 2] && ltf[j - 2].high < ltf[j].low) {
-            fvg = { high: ltf[j].low, low: ltf[j - 2].high }; break;
+            fvg = { high: ltf[j].low, low: ltf[j - 2].high };
+            break;
           }
         }
         break;
@@ -238,6 +246,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     };
   }
 
+  // ⑧ PULLBACK into FVG
   const pullbackHit = dolSweep.side === "bearish" ? currentPrice >= fvg.low : currentPrice <= fvg.high;
   if (!pullbackHit) {
     return {
@@ -248,7 +257,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     };
   }
 
-  // ── Signal ──
+  // ⑨ SIGNAL
   const rangeSize = rangeHigh - rangeLow;
   const buffer = rangeSize * 0.1;
   const sl = dolSweep.side === "bearish" ? dolSweep.extreme + buffer : dolSweep.extreme - buffer;
@@ -269,7 +278,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   if (!session.isKillzone) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_KILLZONE",
-      reason: "Setup aligned, but outside killzone.",
+      reason: "Setup aligned, but outside killzone. Wait for London or NY AM.",
       rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
       dol, dolSweep, idm, mss, fvg, liquidityMap, session, rangeCandles,
     };
@@ -282,11 +291,14 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     dol, dolSweep, liquidityMap, idm, mss, fvg, rangeCandles,
     signal: {
       direction: dolSweep.side === "bearish" ? "SELL" : "BUY",
-      entry: currentPrice, sl, tp, rr,
+      entry: currentPrice,
+      sl, tp, rr,
       sweepExtreme: dolSweep.extreme,
       idmLevel: idm.level,
-      fvgHigh: fvg.high, fvgLow: fvg.low,
-      dolType: dol.type, dolLevel: dol.level,
+      fvgHigh: fvg.high,
+      fvgLow: fvg.low,
+      dolType: dol.type,
+      dolLevel: dol.level,
     },
   };
 }
