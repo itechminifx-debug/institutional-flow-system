@@ -22,6 +22,7 @@ export default function ApexLisPage() {
   const [symbol, setSymbol] = useState("VOL_88");
   const [htfTf, setHtfTf] = useState("H4");
   const [ltfTf, setLtfTf] = useState("M15");
+  const [rangeCandles, setRangeCandles] = useState(1); // 1, 2, or 3
 
   const [mt5Symbols, setMt5Symbols] = useState([]);
   const [running, setRunning] = useState(false);
@@ -77,9 +78,8 @@ export default function ApexLisPage() {
         onStatus: setConn,
       });
     } else {
-      // Simplified for Deriv mapping
-      const granHtf = htfTf === "H4" ? 14400 : 3600;
-      const granLtf = ltfTf === "M15" ? 900 : 300;
+      const granHtf = htfTf === "H4" ? 14400 : htfTf === "H1" ? 3600 : 86400;
+      const granLtf = ltfTf === "M15" ? 900 : ltfTf === "M5" ? 300 : 60;
       htfRef.current = subscribeCandles({ symbol, granularity: granHtf, count: 100, onCandles: setHtfCandles, onStatus: setConn });
       ltfRef.current = subscribeCandles({ symbol, granularity: granLtf, count: 300, onCandles: setLtfCandles, onStatus: setConn });
     }
@@ -87,8 +87,8 @@ export default function ApexLisPage() {
 
   const evaluation = useMemo(() => {
     if (htfCandles.length === 0 && ltfCandles.length === 0) return null;
-    return evaluateApexLis({ htfCandles, ltfCandles });
-  }, [htfCandles, ltfCandles]);
+    return evaluateApexLis({ htfCandles, ltfCandles, rangeCandles });
+  }, [htfCandles, ltfCandles, rangeCandles]);
 
   const statusInfo = STATUS[conn.state] || STATUS.idle;
   const price = ltfCandles.length ? ltfCandles[ltfCandles.length - 1].close : null;
@@ -97,11 +97,12 @@ export default function ApexLisPage() {
     <main className="min-h-screen bg-black text-white p-6 font-sans">
       <div className="max-w-5xl mx-auto space-y-6">
         
-        {/* Header */}
         <div className="flex justify-between items-end border-b border-gray-800 pb-4">
           <div>
             <h1 className="text-2xl font-bold text-cyan-400">💧 APEX LIS Bot</h1>
-            <p className="text-gray-400 text-sm mt-1">Liquidity → Inducement → MSS → FVG → ERL</p>
+            <p className="text-gray-400 text-sm mt-1">
+              Liquidity → Inducement → MSS → FVG → ERL ({rangeCandles} {htfTf} candle{rangeCandles > 1 ? "s" : ""} range)
+            </p>
           </div>
           <div className="text-right">
             <p className="text-xs text-gray-500">Current Price</p>
@@ -110,7 +111,7 @@ export default function ApexLisPage() {
         </div>
 
         {/* Config */}
-        <div className="p-4 rounded-xl bg-gray-900 border border-gray-800 grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+        <div className="p-4 rounded-xl bg-gray-900 border border-gray-800 grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
           <div>
             <label className="block text-xs text-gray-400 mb-1">Feed</label>
             <div className="flex gap-1">
@@ -148,7 +149,20 @@ export default function ApexLisPage() {
             </select>
           </div>
 
-          <div className="md:col-span-5 flex justify-between items-center pt-2 border-t border-gray-800">
+          <div>
+            <label className="block text-xs text-gray-400 mb-1">Range Candles</label>
+            <select
+              value={rangeCandles}
+              onChange={(e) => setRangeCandles(Number(e.target.value))}
+              className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm"
+            >
+              <option value={1}>1 Candle</option>
+              <option value={2}>2 Candles</option>
+              <option value={3}>3 Candles</option>
+            </select>
+          </div>
+
+          <div className="md:col-span-6 flex justify-between items-center pt-2 border-t border-gray-800">
             <div className="flex items-center gap-2">
               <span className={`inline-block w-2 h-2 rounded-full ${statusInfo.dot}`} />
               <span className={`text-xs font-bold ${statusInfo.color}`}>{statusInfo.label}</span>
@@ -165,11 +179,11 @@ export default function ApexLisPage() {
         {/* Live Data */}
         {evaluation && !evaluation.warming && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            
-            {/* Left column: The map & sequence */}
             <div className="space-y-4">
               <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
-                <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Dealing Range</h3>
+                <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">
+                  Dealing Range ({rangeCandles} {htfTf})
+                </h3>
                 <div className="space-y-2">
                   <div className="flex justify-between text-xs"><span className="text-red-400">Range High (ERL)</span><span className="font-mono text-red-300">{exactPrice(evaluation.rangeHigh)}</span></div>
                   <div className="flex justify-between text-xs"><span className="text-blue-400">Equilibrium (CE)</span><span className="font-mono text-blue-300">{exactPrice(evaluation.ce)}</span></div>
@@ -200,15 +214,11 @@ export default function ApexLisPage() {
               </div>
             </div>
 
-            {/* Right column: Detailed data & signal */}
             <div className="md:col-span-2 space-y-4">
-              
               <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl">
                 <h3 className="text-xs uppercase text-gray-400 font-bold mb-3 tracking-wider">Current State</h3>
                 <div className={`p-4 rounded-lg border ${
-                  evaluation.state === "SIGNAL_READY" ? "bg-green-950/30 border-green-700 text-green-300" :
-                  evaluation.state.includes("WAITING") ? "bg-gray-950 border-gray-800 text-gray-400" :
-                  "bg-gray-950 border-gray-800 text-gray-400"
+                  evaluation.state === "SIGNAL_READY" ? "bg-green-950/30 border-green-700 text-green-300" : "bg-gray-950 border-gray-800 text-gray-400"
                 }`}>
                   <p className="text-lg font-bold">{evaluation.state.replace(/_/g, " ")}</p>
                   <p className="text-xs mt-1 opacity-80">{evaluation.reason}</p>

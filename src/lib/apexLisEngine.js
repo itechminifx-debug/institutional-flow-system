@@ -1,5 +1,6 @@
 // ============================================================
-// APEX LIS ENGINE — LIQUIDITY & INDUCEMENT SYSTEM (SAFE FIXED)
+// APEX LIS ENGINE — LIQUIDITY & INDUCEMENT SYSTEM
+// Supports 1, 2, or 3 HTF candles for the Dealing Range
 // ============================================================
 
 function getSession(epoch) {
@@ -40,7 +41,7 @@ function findSwings(candles, k = 2) {
   return { highs, lows };
 }
 
-export function evaluateApexLis({ htfCandles, ltfCandles }) {
+export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   const htf = (htfCandles || []).filter(
     (c) => c && c.high != null && c.low != null && c.close != null
   );
@@ -59,10 +60,15 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
   const currentPrice = last.close;
   const session = getSession(last.epoch || Math.floor(Date.now() / 1000));
 
-  // ① DEALING RANGE
-  const recentHtf = htf.slice(-20);
-  const rangeHigh = Math.max(...recentHtf.map((c) => c.high));
-  const rangeLow = Math.min(...recentHtf.map((c) => c.low));
+  // ① DEALING RANGE — uses the last N CLOSED HTF candles
+  const closedHtf = htf.slice(0, htf.length - 1); // drop the forming candle
+  const group = closedHtf.slice(-rangeCandles);
+  if (group.length < rangeCandles) {
+    return { warming: true, reason: "Not enough closed HTF candles for this range." };
+  }
+
+  const rangeHigh = Math.max(...group.map((c) => c.high));
+  const rangeLow = Math.min(...group.map((c) => c.low));
   const ce = (rangeHigh + rangeLow) / 2;
 
   // ② BIAS
@@ -117,12 +123,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
       ready: false,
       state: "WAITING_FOR_SWEEP",
       reason: `Waiting for a sweep of ERL (${rangeLow} / ${rangeHigh}).`,
-      rangeHigh,
-      rangeLow,
-      ce,
-      bias,
-      dol,
-      session,
+      rangeHigh, rangeLow, ce, bias, dol, session, rangeCandles,
     };
   }
 
@@ -130,9 +131,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
   let idm = null;
   if (sweep.side === "bearish") {
     for (let i = ltf.length - 2; i > sweep.index + 1; i--) {
-      const a = ltf[i - 1];
-      const b = ltf[i];
-      const c = ltf[i + 1];
+      const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.high > a.high && b.high > c.high && b.high > ce) {
         idm = { level: b.high, index: i, type: "RIDM" };
@@ -141,9 +140,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
     }
   } else {
     for (let i = ltf.length - 2; i > sweep.index + 1; i--) {
-      const a = ltf[i - 1];
-      const b = ltf[i];
-      const c = ltf[i + 1];
+      const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.low < a.low && b.low < c.low && b.low < ce) {
         idm = { level: b.low, index: i, type: "SIDM" };
@@ -154,17 +151,9 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
 
   if (!idm) {
     return {
-      warming: false,
-      ready: false,
-      state: "WAITING_FOR_IDM",
+      warming: false, ready: false, state: "WAITING_FOR_IDM",
       reason: "Sweep confirmed. Waiting for an IDM in the correct zone.",
-      rangeHigh,
-      rangeLow,
-      ce,
-      bias,
-      dol,
-      sweep,
-      session,
+      rangeHigh, rangeLow, ce, bias, dol, sweep, session, rangeCandles,
     };
   }
 
@@ -175,9 +164,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
     const lowsBefore = ltfSwings.lows.filter(
       (l) => l.index < sweep.index && l.index > sweep.index - 20
     );
-    const refLow = lowsBefore.length
-      ? lowsBefore[lowsBefore.length - 1].price
-      : rangeLow;
+    const refLow = lowsBefore.length ? lowsBefore[lowsBefore.length - 1].price : rangeLow;
     for (let i = sweep.index + 1; i < ltf.length; i++) {
       if (ltf[i] && ltf[i].close < refLow) {
         mss = { index: i, level: refLow };
@@ -194,9 +181,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
     const highsBefore = ltfSwings.highs.filter(
       (h) => h.index < sweep.index && h.index > sweep.index - 20
     );
-    const refHigh = highsBefore.length
-      ? highsBefore[highsBefore.length - 1].price
-      : rangeHigh;
+    const refHigh = highsBefore.length ? highsBefore[highsBefore.length - 1].price : rangeHigh;
     for (let i = sweep.index + 1; i < ltf.length; i++) {
       if (ltf[i] && ltf[i].close > refHigh) {
         mss = { index: i, level: refHigh };
@@ -213,49 +198,27 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
 
   if (!mss || !fvg) {
     return {
-      warming: false,
-      ready: false,
-      state: "WAITING_FOR_MSS",
+      warming: false, ready: false, state: "WAITING_FOR_MSS",
       reason: "IDM found. Waiting for MSS with displacement FVG.",
-      rangeHigh,
-      rangeLow,
-      ce,
-      bias,
-      dol,
-      sweep,
-      idm,
-      session,
+      rangeHigh, rangeLow, ce, bias, dol, sweep, idm, session, rangeCandles,
     };
   }
 
   // ⑦ PULLBACK
-  const pullbackHit =
-    sweep.side === "bearish" ? currentPrice >= fvg.low : currentPrice <= fvg.high;
+  const pullbackHit = sweep.side === "bearish" ? currentPrice >= fvg.low : currentPrice <= fvg.high;
 
   if (!pullbackHit) {
     return {
-      warming: false,
-      ready: false,
-      state: "WAITING_FOR_PULLBACK",
+      warming: false, ready: false, state: "WAITING_FOR_PULLBACK",
       reason: `MSS + FVG confirmed. Waiting for pullback into FVG (${fvg.low} - ${fvg.high}).`,
-      rangeHigh,
-      rangeLow,
-      ce,
-      bias,
-      dol,
-      sweep,
-      idm,
-      mss,
-      fvg,
-      session,
+      rangeHigh, rangeLow, ce, bias, dol, sweep, idm, mss, fvg, session, rangeCandles,
     };
   }
 
   // ⑧ SIGNAL
   const rangeSize = rangeHigh - rangeLow;
   const buffer = rangeSize * 0.1;
-  const sl =
-    sweep.side === "bearish" ? sweep.extreme + buffer : sweep.extreme - buffer;
+  const sl = sweep.side === "bearish" ? sweep.extreme + buffer : sweep.extreme - buffer;
   const tp = sweep.side === "bearish" ? rangeLow : rangeHigh;
 
   const risk = Math.abs(currentPrice - sl);
@@ -264,43 +227,20 @@ export function evaluateApexLis({ htfCandles, ltfCandles }) {
 
   if (!session.isKillzone) {
     return {
-      warming: false,
-      ready: false,
-      state: "WAITING_FOR_KILLZONE",
+      warming: false, ready: false, state: "WAITING_FOR_KILLZONE",
       reason: "Setup aligned, but outside killzone. Wait for London or NY AM.",
-      rangeHigh,
-      rangeLow,
-      ce,
-      bias,
-      dol,
-      sweep,
-      idm,
-      mss,
-      fvg,
-      session,
+      rangeHigh, rangeLow, ce, bias, dol, sweep, idm, mss, fvg, session, rangeCandles,
     };
   }
 
   return {
-    warming: false,
-    ready: true,
-    state: "SIGNAL_READY",
-    bias,
-    dol,
-    session,
-    rangeHigh,
-    rangeLow,
-    ce,
-    sweep,
-    idm,
-    mss,
-    fvg,
+    warming: false, ready: true, state: "SIGNAL_READY",
+    bias, dol, session,
+    rangeHigh, rangeLow, ce, sweep, idm, mss, fvg, rangeCandles,
     signal: {
       direction: sweep.side === "bearish" ? "SELL" : "BUY",
       entry: currentPrice,
-      sl: sl,
-      tp: tp,
-      rr: rr,
+      sl, tp, rr,
       sweepExtreme: sweep.extreme,
       idmLevel: idm.level,
       fvgHigh: fvg.high,
