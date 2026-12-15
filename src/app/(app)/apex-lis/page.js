@@ -96,9 +96,7 @@ export default function ApexLisPage() {
     <div
       key={`${pool.type}-${pool.level}-${pool.index}`}
       className={`flex justify-between items-center text-xs p-1.5 rounded ${
-        pool.swept
-          ? "bg-gray-800/40 text-gray-500"
-          : colorClass
+        pool.swept ? "bg-gray-800/40 text-gray-500" : colorClass
       }`}
     >
       <span className="font-mono">{exactPrice(pool.level)}</span>
@@ -115,7 +113,7 @@ export default function ApexLisPage() {
           <div>
             <h1 className="text-2xl font-bold text-cyan-400">💧 APEX LIS Bot</h1>
             <p className="text-gray-400 text-sm mt-1">
-              Full Liquidity Map (BSL / SSL / ERL / IRL) → DOL Sweep → IDM → MSS → FVG → Entry
+              Full Liquidity Map (BSL/SSL · ERL/IRL) → DOL Sweep → IDM → MSS → FVG → RB Entry
             </p>
           </div>
           <div className="text-right">
@@ -223,7 +221,8 @@ export default function ApexLisPage() {
                     <div className={evaluation.idm ? "text-purple-400" : "text-gray-600"}>2. IDM {evaluation.idm ? "✓" : "—"}</div>
                     <div className={evaluation.mss ? "text-indigo-400" : "text-gray-600"}>3. MSS {evaluation.mss ? "✓" : "—"}</div>
                     <div className={evaluation.fvg ? "text-emerald-400" : "text-gray-600"}>4. FVG {evaluation.fvg ? "✓" : "—"}</div>
-                    <div className={evaluation.ready ? "text-green-400" : "text-gray-600"}>5. Entry {evaluation.ready ? "✓" : "—"}</div>
+                    <div className={evaluation.rbUsed ? "text-orange-400" : "text-gray-600"}>5. RB Used {evaluation.rbUsed ? "✓" : "—"}</div>
+                    <div className={evaluation.ready ? "text-green-400" : "text-gray-600"}>6. Entry {evaluation.ready ? "✓" : "—"}</div>
                   </div>
                 </div>
               </div>
@@ -266,6 +265,32 @@ export default function ApexLisPage() {
                     </div>
                   </div>
                 </div>
+
+                {/* REJECTION BLOCKS PANEL */}
+                <div className="p-4 bg-gray-900 border border-orange-900/40 rounded-xl">
+                  <h3 className="text-sm font-bold text-orange-400">🧱 Rejection Blocks (RB / Twin RB)</h3>
+                  {evaluation.rejectionBlocks.length === 0 ? (
+                    <p className="text-xs text-gray-600 mt-2">No rejection blocks detected.</p>
+                  ) : (
+                    <div className="space-y-1 max-h-48 overflow-y-auto mt-2">
+                      {evaluation.rejectionBlocks.slice().reverse().map((b, i) => (
+                        <div key={i} className={`flex justify-between items-center text-xs p-1.5 rounded ${
+                          b.type === "BEARISH_RB"
+                            ? "bg-red-950/20 border border-red-900/40 text-red-300"
+                            : "bg-green-950/20 border border-green-900/40 text-green-300"
+                        }`}>
+                          <span className="font-mono">
+                            {b.type === "BEARISH_RB" ? "🔻" : "🔼"} {exactPrice(b.type === "BEARISH_RB" ? b.wickHigh : b.wickLow)}
+                            <span className="ml-2 text-gray-500">→ {exactPrice(b.type === "BEARISH_RB" ? b.wickLow : b.wickHigh)}</span>
+                          </span>
+                          <span className="font-bold text-amber-400">
+                            {b.twin ? "TWIN RB" : "RB"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -296,6 +321,12 @@ export default function ApexLisPage() {
                   <div><p className="text-xs text-gray-400 font-bold">TP (Opposite ERL)</p><p className="font-mono text-gray-200">{exactPrice(evaluation.signal.tp)}</p></div>
                   <div><p className="text-xs text-gray-400 font-bold">R:R</p><p className="font-mono text-blue-300">1:{evaluation.signal.rr}</p></div>
                 </div>
+                {evaluation.signal.rbUsed && (
+                  <p className="text-xs text-orange-400 pt-2 border-t border-green-800/40">
+                    SL set beyond <strong>{evaluation.signal.rbUsed.twin ? "Twin " : ""}Rejection Block</strong> wick at{" "}
+                    {exactPrice(evaluation.signal.rbUsed.wickHigh)} / {exactPrice(evaluation.signal.rbUsed.wickLow)}
+                  </p>
+                )}
               </div>
             )}
           </>
