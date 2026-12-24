@@ -186,6 +186,7 @@ const GROUPS = [
       { href: "/smart-money", label: "SMC + CRT Bot" },  // 👈 NEW BOT ADDED HERE
       { href: "/sr-flip", label: "SR Flip Bot" },
       { href: "/apex-lis", label: "Apex LIS Bot" },
+      { href: "/idm-detector", label: "IDM Detector" },
       { href: "/oracle-master", label: "Oracle Master AI" },
       { href: "/forex-scanner", label: "Forex Scanner" },
     ],
