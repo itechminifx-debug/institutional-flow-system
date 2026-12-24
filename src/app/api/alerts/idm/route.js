@@ -13,13 +13,14 @@ export async function POST(request) {
 
   const body = await request.json();
   const {
+    event,       // "formed" | "swept"
     pair,
     symbol,
     feed,
     timeframe,
     type,        // "RIDM" | "SIDM"
     level,
-    zone,        // PREMIUM | DISCOUNT
+    zone,
     twin,
     doubleFlip,
     twinLevel,
@@ -38,15 +39,27 @@ export async function POST(request) {
   const emoji = type === "RIDM" ? "🔻" : "🔼";
   const tag = twin ? " (TWIN)" : doubleFlip ? " (DOUBLE-FLIP)" : "";
 
-  let message = `🎯 NEW IDM FORMED${tag}\n\n`;
-  message += `${emoji} ${type} · ${pair || symbol}\n`;
-  if (symbol) message += `📈 Symbol: ${symbol}\n`;
-  if (feed) message += `🔌 Feed: ${feed}\n`;
-  if (timeframe) message += `⏱ TF: ${timeframe}\n`;
-  message += `💰 Level: ${level}\n`;
-  message += `📊 Zone: ${zone}\n`;
-  if (twin && twinLevel) message += `👯 Twin level ≈ ${twinLevel}\n`;
-  message += `\n✅ Sweep confirmation = close back inside.`;
+  let message = "";
+  if (event === "swept") {
+    message += `⚡ IDM SWEPT — CONFIRMED${tag}\n\n`;
+    message += `${emoji} ${type} · ${pair || symbol}\n`;
+    message += `💰 Level: ${level}\n`;
+    message += `📊 Zone: ${zone}\n`;
+    if (timeframe) message += `⏱ TF: ${timeframe}\n`;
+    if (feed) message += `🔌 Feed: ${feed}\n`;
+    message += `\n✅ Sweep confirmed (close back inside).`;
+    message += `\n👀 Watch for MSS + FVG.`;
+  } else {
+    message += `🎯 NEW IDM FORMED${tag}\n\n`;
+    message += `${emoji} ${type} · ${pair || symbol}\n`;
+    if (symbol) message += `📈 Symbol: ${symbol}\n`;
+    if (feed) message += `🔌 Feed: ${feed}\n`;
+    if (timeframe) message += `⏱ TF: ${timeframe}\n`;
+    message += `💰 Level: ${level}\n`;
+    message += `📊 Zone: ${zone}\n`;
+    if (twin && twinLevel) message += `👯 Twin level ≈ ${twinLevel}\n`;
+    message += `\n⏳ Waiting for sweep (close back inside).`;
+  }
 
   const url = `https://api.telegram.org/bot${profile.telegram_bot_token}/sendMessage`;
 

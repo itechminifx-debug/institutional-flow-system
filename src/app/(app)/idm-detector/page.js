@@ -41,7 +41,9 @@ export default function IdmDetectorPage() {
   const [alertLog, setAlertLog] = useState([]);
 
   const disconnectRef = useRef(null);
-  const sentKeysRef = useRef(new Set());
+  const formedKeysRef = useRef(new Set());   // IDMs we've already alerted as formed
+  const sweptKeysRef  = useRef(new Set());   // IDMs we've already alerted as swept
+  const activeSeenRef = useRef(new Set());   // IDMs we've seen ACTIVE during this session
 
   const activeTf = TIMEFRAMES.find((t) => t.key === tfKey) || TIMEFRAMES[2];
 
@@ -71,25 +73,21 @@ export default function IdmDetectorPage() {
 
   const start = useCallback(() => {
     if (running) return;
-    sentKeysRef.current = new Set();
+    formedKeysRef.current = new Set();
+    sweptKeysRef.current  = new Set();
+    activeSeenRef.current = new Set();
     setCandles([]);
     setRunning(true);
 
     if (feed === "mt5") {
       disconnectRef.current = subscribeMt5Candles({
-        symbol,
-        timeframe: activeTf.key,
-        count: 400,
-        onCandles: setCandles,
-        onStatus: setConn,
+        symbol, timeframe: activeTf.key, count: 400,
+        onCandles: setCandles, onStatus: setConn,
       });
     } else {
       disconnectRef.current = subscribeCandles({
-        symbol,
-        granularity: activeTf.gran,
-        count: 400,
-        onCandles: setCandles,
-        onStatus: setConn,
+        symbol, granularity: activeTf.gran, count: 400,
+        onCandles: setCandles, onStatus: setConn,
       });
     }
   }, [running, symbol, feed, activeTf]);
@@ -99,8 +97,9 @@ export default function IdmDetectorPage() {
     return detectAllIdms(candles, swingK);
   }, [candles, swingK]);
 
-  const sendAlert = useCallback(async (idm) => {
+  const sendAlert = useCallback(async (event, idm) => {
     const payload = {
+      event,
       pair: symbol,
       symbol,
       feed: feed === "mt5" ? "MT5 (Headway)" : "Deriv",
@@ -119,14 +118,15 @@ export default function IdmDetectorPage() {
         body: JSON.stringify(payload),
       });
       const data = await res.json();
+      const prefix = event === "swept" ? "⚡" : "✓";
       if (data.ok) {
         setAlertLog((log) => [
-          { time: new Date().toLocaleTimeString(), text: `✓ ${idm.type} @ ${exactPrice(idm.level)}` },
+          { time: new Date().toLocaleTimeString(), text: `${prefix} ${event.toUpperCase()} ${idm.type} @ ${exactPrice(idm.level)}` },
           ...log.slice(0, 9),
         ]);
       } else {
         setAlertLog((log) => [
-          { time: new Date().toLocaleTimeString(), text: `✗ Failed: ${data.error || "Telegram error"}` },
+          { time: new Date().toLocaleTimeString(), text: `✗ Failed (${event}): ${data.error || "Telegram error"}` },
           ...log.slice(0, 9),
         ]);
       }
@@ -138,13 +138,28 @@ export default function IdmDetectorPage() {
     }
   }, [symbol, tfKey, feed]);
 
+  // Alert on NEW active IDMs
   useEffect(() => {
     if (!autoAlert || !result || result.warming) return;
     result.current.forEach((idm) => {
       const key = `${symbol}|${tfKey}|${idm.type}|${idm.index}|${idm.level}`;
-      if (sentKeysRef.current.has(key)) return;
-      sentKeysRef.current.add(key);
-      sendAlert(idm);
+      activeSeenRef.current.add(key);
+      if (formedKeysRef.current.has(key)) return;
+      formedKeysRef.current.add(key);
+      sendAlert("formed", idm);
+    });
+  }, [autoAlert, result, symbol, tfKey, sendAlert]);
+
+  // Alert on IDMs that became SWEPT
+  useEffect(() => {
+    if (!autoAlert || !result || result.warming) return;
+    result.previous.forEach((idm) => {
+      const key = `${symbol}|${tfKey}|${idm.type}|${idm.index}|${idm.level}`;
+      if (sweptKeysRef.current.has(key)) return;
+      // Only alert "swept" for IDMs we've seen as ACTIVE during this session
+      if (!activeSeenRef.current.has(key)) return;
+      sweptKeysRef.current.add(key);
+      sendAlert("swept", idm);
     });
   }, [autoAlert, result, symbol, tfKey, sendAlert]);
 
@@ -167,7 +182,7 @@ export default function IdmDetectorPage() {
       <div className="flex justify-between mt-1 opacity-80">
         <span>{idm.zone}</span>
         <span className={`font-bold ${idm.swept ? "text-gray-500" : "text-amber-400"}`}>
-          {idm.swept ? "SWEPT" : "ACTIVE"}
+          {idm.swept ? "SWEPT ✓" : "ACTIVE"}
         </span>
       </div>
       {idm.twin && (
@@ -183,7 +198,7 @@ export default function IdmDetectorPage() {
           <div>
             <h1 className="text-2xl font-bold text-purple-400">🎯 IDM Detector</h1>
             <p className="text-gray-400 text-sm mt-1">
-              Lists all previous + current Inducements · Telegram alerts on new IDM
+              Lists all previous + current Inducements · Telegram alerts on NEW IDM and SWEPT confirmation
             </p>
           </div>
           <div className="text-right">
@@ -238,11 +253,11 @@ export default function IdmDetectorPage() {
                 onChange={(e) => setAutoAlert(e.target.checked)}
                 className="accent-purple-600"
               />
-              Auto Telegram alert on new IDM
+              Auto Telegram alert (Formed + Swept)
             </label>
             <button
               onClick={() =>
-                sendAlert({
+                sendAlert("formed", {
                   type: "RIDM",
                   level: candles.length ? candles[candles.length - 1].high : 0,
                   zone: "PREMIUM",
