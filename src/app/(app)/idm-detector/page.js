@@ -30,14 +30,19 @@ export default function IdmDetectorPage() {
   const [feed, setFeed] = useState("mt5");
   const [symbol, setSymbol] = useState("VOL_88");
   const [tfKey, setTfKey] = useState("M15");
+  const [swingK, setSwingK] = useState(2);
 
   const [mt5Symbols, setMt5Symbols] = useState([]);
   const [running, setRunning] = useState(false);
   const [conn, setConn] = useState({ state: "idle" });
   const [candles, setCandles] = useState([]);
-  const [swingK, setSwingK] = useState(2);
+
+  const [autoAlert, setAutoAlert] = useState(true);
+  const [alertLog, setAlertLog] = useState([]);
 
   const disconnectRef = useRef(null);
+  const sentKeysRef = useRef(new Set());
+
   const activeTf = TIMEFRAMES.find((t) => t.key === tfKey) || TIMEFRAMES[2];
 
   useEffect(() => {
@@ -66,6 +71,7 @@ export default function IdmDetectorPage() {
 
   const start = useCallback(() => {
     if (running) return;
+    sentKeysRef.current = new Set();
     setCandles([]);
     setRunning(true);
 
@@ -93,17 +99,62 @@ export default function IdmDetectorPage() {
     return detectAllIdms(candles, swingK);
   }, [candles, swingK]);
 
+  const sendAlert = useCallback(async (idm) => {
+    const payload = {
+      pair: symbol,
+      symbol,
+      feed: feed === "mt5" ? "MT5 (Headway)" : "Deriv",
+      timeframe: tfKey,
+      type: idm.type,
+      level: exactPrice(idm.level),
+      zone: idm.zone,
+      twin: !!idm.twin,
+      doubleFlip: !!idm.doubleFlip,
+      twinLevel: idm.twinLevel ? exactPrice(idm.twinLevel) : null,
+    };
+    try {
+      const res = await fetch("/api/alerts/idm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setAlertLog((log) => [
+          { time: new Date().toLocaleTimeString(), text: `✓ ${idm.type} @ ${exactPrice(idm.level)}` },
+          ...log.slice(0, 9),
+        ]);
+      } else {
+        setAlertLog((log) => [
+          { time: new Date().toLocaleTimeString(), text: `✗ Failed: ${data.error || "Telegram error"}` },
+          ...log.slice(0, 9),
+        ]);
+      }
+    } catch (e) {
+      setAlertLog((log) => [
+        { time: new Date().toLocaleTimeString(), text: `✗ ${e.message}` },
+        ...log.slice(0, 9),
+      ]);
+    }
+  }, [symbol, tfKey, feed]);
+
+  useEffect(() => {
+    if (!autoAlert || !result || result.warming) return;
+    result.current.forEach((idm) => {
+      const key = `${symbol}|${tfKey}|${idm.type}|${idm.index}|${idm.level}`;
+      if (sentKeysRef.current.has(key)) return;
+      sentKeysRef.current.add(key);
+      sendAlert(idm);
+    });
+  }, [autoAlert, result, symbol, tfKey, sendAlert]);
+
   const statusInfo = STATUS[conn.state] || STATUS.idle;
 
   const IdmRow = ({ idm, current }) => (
     <div className={`p-2 rounded border text-xs ${
       idm.type === "RIDM"
-        ? current
-          ? "bg-red-950/30 border-red-700 text-red-200"
-          : "bg-gray-900/50 border-gray-800 text-gray-500"
-        : current
-          ? "bg-green-950/30 border-green-700 text-green-200"
-          : "bg-gray-900/50 border-gray-800 text-gray-500"
+        ? current ? "bg-red-950/30 border-red-700 text-red-200" : "bg-gray-900/50 border-gray-800 text-gray-500"
+        : current ? "bg-green-950/30 border-green-700 text-green-200" : "bg-gray-900/50 border-gray-800 text-gray-500"
     }`}>
       <div className="flex justify-between items-center">
         <span className="font-bold">
@@ -132,7 +183,7 @@ export default function IdmDetectorPage() {
           <div>
             <h1 className="text-2xl font-bold text-purple-400">🎯 IDM Detector</h1>
             <p className="text-gray-400 text-sm mt-1">
-              Lists all previous + current Inducements (RIDM / SIDM / Twin / Double-Flip)
+              Lists all previous + current Inducements · Telegram alerts on new IDM
             </p>
           </div>
           <div className="text-right">
@@ -171,12 +222,38 @@ export default function IdmDetectorPage() {
           </div>
 
           <div>
-            <label className="block text-xs text-gray-400 mb-1">Swing Strength (k)</label>
+            <label className="block text-xs text-gray-400 mb-1">Swing Strength</label>
             <select value={swingK} onChange={(e) => setSwingK(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
               <option value={1}>1 (tight)</option>
               <option value={2}>2 (balanced)</option>
               <option value={3}>3 (strict)</option>
             </select>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoAlert}
+                onChange={(e) => setAutoAlert(e.target.checked)}
+                className="accent-purple-600"
+              />
+              Auto Telegram alert on new IDM
+            </label>
+            <button
+              onClick={() =>
+                sendAlert({
+                  type: "RIDM",
+                  level: candles.length ? candles[candles.length - 1].high : 0,
+                  zone: "PREMIUM",
+                  twin: false,
+                  doubleFlip: false,
+                })
+              }
+              className="text-[11px] px-2 py-1 rounded bg-gray-800 hover:bg-gray-700"
+            >
+              Send test alert
+            </button>
           </div>
 
           <div className="md:col-span-6 flex justify-between items-center pt-2 border-t border-gray-800">
@@ -232,6 +309,20 @@ export default function IdmDetectorPage() {
               </div>
             </div>
           </>
+        )}
+
+        {alertLog.length > 0 && (
+          <div className="p-3 bg-gray-900 border border-gray-800 rounded-xl">
+            <p className="text-xs uppercase text-gray-400 font-bold mb-2">Alert Log</p>
+            <div className="space-y-1 max-h-32 overflow-y-auto text-[11px]">
+              {alertLog.map((a, i) => (
+                <div key={i} className="flex justify-between text-gray-400">
+                  <span>{a.time}</span>
+                  <span>{a.text}</span>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </main>
