@@ -1,7 +1,12 @@
 // ============================================================
 // APEX SEQUENCE TRACKER BOARD ENGINE
-// Liquidity Pool → Sweep → RIDM → SIDM (Trap) → MSS + FVG → Entry → Target
+// Liquidity Pool → Sweep → RIDM → SIDM → MSS + FVG → Entry → Target
+// Fixed: candles sorted chronologically; range uses last N closed HTF candles
 // ============================================================
+
+function sortCandles(candles) {
+  return [...candles].sort((a, b) => (a.epoch ?? 0) - (b.epoch ?? 0));
+}
 
 function findSwings(candles, k = 2) {
   const highs = [], lows = [];
@@ -35,8 +40,12 @@ function getSession(epoch) {
 }
 
 export function evaluateSequenceBoard({ candles, htfCandles, rangeCandles = 3, swingK = 2 }) {
-  const ltf = (candles || []).filter((c) => c && c.high != null && c.low != null && c.close != null);
-  const htf = (htfCandles || []).filter((c) => c && c.high != null && c.low != null && c.close != null);
+  const ltf = sortCandles((candles || []).filter(
+    (c) => c && c.high != null && c.low != null && c.close != null
+  ));
+  const htf = sortCandles((htfCandles || []).filter(
+    (c) => c && c.high != null && c.low != null && c.close != null
+  ));
 
   if (ltf.length < 30) {
     return { warming: true, reason: "Need more candles on LTF." };
@@ -46,30 +55,34 @@ export function evaluateSequenceBoard({ candles, htfCandles, rangeCandles = 3, s
   const currentPrice = last.close;
   const session = getSession(last.epoch || Math.floor(Date.now() / 1000));
 
-  // Dealing range from HTF if provided, else LTF recent 3 candles
-  let rangeHigh, rangeLow;
+  // ── Range: last N CLOSED HTF candles (fallback LTF) ──
+  let rangeHigh, rangeLow, rangeSource;
   if (htf.length >= rangeCandles + 1) {
     const closedHtf = htf.slice(0, htf.length - 1);
     const group = closedHtf.slice(-rangeCandles);
     rangeHigh = Math.max(...group.map((c) => c.high));
     rangeLow = Math.min(...group.map((c) => c.low));
+    rangeSource = `HTF last ${rangeCandles} closed`;
   } else {
-    const group = ltf.slice(-(rangeCandles + 1), -1);
+    const closedLtf = ltf.slice(0, ltf.length - 1);
+    const group = closedLtf.slice(-rangeCandles);
     rangeHigh = Math.max(...group.map((c) => c.high));
     rangeLow = Math.min(...group.map((c) => c.low));
+    rangeSource = `LTF fallback last ${rangeCandles} closed`;
   }
+
   const ce = (rangeHigh + rangeLow) / 2;
   const inPremium = currentPrice > ce;
 
   const { highs, lows } = findSwings(ltf, swingK);
 
-  // 1. LIQUIDITY POOL — most recent swing outside range
+  // 1. Liquidity pools
   const bslPools = highs.filter((h) => h.price >= rangeHigh).sort((a, b) => b.price - a.price);
   const sslPools = lows.filter((l) => l.price <= rangeLow).sort((a, b) => a.price - b.price);
   const topPool = bslPools[0] || highs[highs.length - 1] || null;
   const bottomPool = sslPools[0] || lows[lows.length - 1] || null;
 
-  // 2. SWEEP — M15 wick past a pool and close back inside
+  // 2. Sweep
   let sweep = null;
   const sweepCandidates = [...bslPools, ...sslPools].sort((a, b) => b.index - a.index);
   for (const pool of sweepCandidates) {
@@ -87,28 +100,35 @@ export function evaluateSequenceBoard({ candles, htfCandles, rangeCandles = 3, s
     if (sweep) break;
   }
 
-  // 3. RIDM (resistance inducement) — small swing high after sweep in premium
+  // 3. RIDM
   let ridm = null;
   if (sweep && sweep.side === "bearish") {
     for (let i = ltf.length - 2; i > sweep.index + 1; i--) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.high > a.high && b.high > c.high && b.high > ce) {
-        ridm = { level: b.high, index: i, epoch: b.epoch };
-        break;
+        ridm = { level: b.high, index: i, epoch: b.epoch }; break;
+      }
+    }
+  }
+  if (sweep && sweep.side === "bullish") {
+    for (let i = ltf.length - 2; i > sweep.index + 1; i--) {
+      const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
+      if (!a || !b || !c) continue;
+      if (b.low < a.low && b.low < c.low && b.low < ce) {
+        ridm = { level: b.low, index: i, epoch: b.epoch }; break;
       }
     }
   }
 
-  // 4. SIDM (support inducement / trap) — swing low after sweep in discount
+  // 4. SIDM (trap)
   let sidm = null;
   if (sweep && sweep.side === "bearish") {
     for (let i = ltf.length - 2; i > sweep.index + 1; i--) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.low < a.low && b.low < c.low && b.low < ce) {
-        sidm = { level: b.low, index: i, epoch: b.epoch };
-        break;
+        sidm = { level: b.low, index: i, epoch: b.epoch }; break;
       }
     }
   }
@@ -117,67 +137,71 @@ export function evaluateSequenceBoard({ candles, htfCandles, rangeCandles = 3, s
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.high > a.high && b.high > c.high && b.high < ce) {
-        ridm = { level: b.high, index: i, epoch: b.epoch };
-        break;
+        sidm = { level: b.high, index: i, epoch: b.epoch }; break;
       }
     }
   }
 
-  // 5. MSS + DISPLACEMENT
-  let mss = null;
-  let displacement = null;
+  // 5. MSS + displacement
+  let mss = null, displacement = null;
   if (sweep && sweep.side === "bearish") {
-    const refLow = (sidm ? sidm.level : rangeLow);
+    const refLow = sidm ? sidm.level : rangeLow;
     for (let i = sweep.index + 1; i < ltf.length; i++) {
       if (ltf[i].close < refLow) {
         mss = { index: i, level: refLow, epoch: ltf[i].epoch };
-        const body = Math.abs(ltf[i].close - ltf[i].open);
-        displacement = { index: i, body, close: ltf[i].close, open: ltf[i].open, high: ltf[i].high, low: ltf[i].low };
+        displacement = {
+          index: i,
+          body: Math.abs(ltf[i].close - ltf[i].open),
+          open: ltf[i].open, close: ltf[i].close,
+          high: ltf[i].high, low: ltf[i].low,
+        };
         break;
       }
     }
   }
   if (sweep && sweep.side === "bullish") {
-    const refHigh = (ridm ? ridm.level : rangeHigh);
+    const refHigh = ridm ? ridm.level : rangeHigh;
     for (let i = sweep.index + 1; i < ltf.length; i++) {
       if (ltf[i].close > refHigh) {
         mss = { index: i, level: refHigh, epoch: ltf[i].epoch };
-        const body = Math.abs(ltf[i].close - ltf[i].open);
-        displacement = { index: i, body, close: ltf[i].close, open: ltf[i].open, high: ltf[i].high, low: ltf[i].low };
+        displacement = {
+          index: i,
+          body: Math.abs(ltf[i].close - ltf[i].open),
+          open: ltf[i].open, close: ltf[i].close,
+          high: ltf[i].high, low: ltf[i].low,
+        };
         break;
       }
     }
   }
 
-  // 6. FVG left by MSS
+  // 6. FVG
   let fvg = null;
   if (mss) {
     for (let j = mss.index; j < Math.min(mss.index + 5, ltf.length); j++) {
       if (j >= 2 && ltf[j] && ltf[j - 2]) {
         if (sweep.side === "bearish" && ltf[j - 2].low > ltf[j].high) {
-          fvg = { high: ltf[j - 2].low, low: ltf[j].high, epoch: ltf[j].epoch };
-          break;
+          fvg = { high: ltf[j - 2].low, low: ltf[j].high, epoch: ltf[j].epoch }; break;
         }
         if (sweep.side === "bullish" && ltf[j - 2].high < ltf[j].low) {
-          fvg = { high: ltf[j].low, low: ltf[j - 2].high, epoch: ltf[j].epoch };
-          break;
+          fvg = { high: ltf[j].low, low: ltf[j - 2].high, epoch: ltf[j].epoch }; break;
         }
       }
     }
   }
 
-  // 7. Entry / Pullback
+  // 7. Entry
   let entry = null;
   if (fvg) {
     const hit = sweep.side === "bearish" ? currentPrice >= fvg.low : currentPrice <= fvg.high;
     if (hit) entry = { price: currentPrice, epoch: last.epoch, ready: true };
   }
 
-  // 8. Target — opposite pool
+  // 8. Target
   let target = null;
   if (sweep) {
     if (sweep.side === "bearish") {
-      const untouched = sslPools.filter((l) => l.index < sweep.index || l.price < currentPrice);
+      const untouched = sslPools.filter((l) => l.price < currentPrice);
       target = untouched.length ? untouched[0].price : (bottomPool ? bottomPool.price : rangeLow);
     } else {
       const untouched = bslPools.filter((h) => h.price > currentPrice);
@@ -185,93 +209,69 @@ export function evaluateSequenceBoard({ candles, htfCandles, rangeCandles = 3, s
     }
   }
 
-  // Build state per step
+  // Build steps
   const steps = [
     {
-      key: "pool",
-      label: "1. Liquidity Pool",
+      key: "pool", label: "1. Liquidity Pool",
       state: topPool || bottomPool ? "DONE" : "PENDING",
       detail: `BSL ${topPool ? topPool.price.toFixed(5) : "—"} · SSL ${bottomPool ? bottomPool.price.toFixed(5) : "—"}`,
       level: topPool?.price ?? bottomPool?.price ?? null,
     },
     {
-      key: "sweep",
-      label: "2. Sweep (close back inside)",
+      key: "sweep", label: "2. Sweep (close back inside)",
       state: sweep ? "DONE" : (topPool || bottomPool ? "ACTIVE" : "PENDING"),
       detail: sweep ? `${sweep.side.toUpperCase()} sweep @ ${sweep.extreme.toFixed(5)} (pool ${sweep.level.toFixed(5)})` : "Waiting for M15 close-back-inside sweep",
       level: sweep?.extreme ?? null,
     },
     {
-      key: "ridm",
-      label: "3. Resistance Inducement (RIDM)",
+      key: "ridm", label: "3. Resistance Inducement (RIDM)",
       state: ridm ? "DONE" : (sweep ? "ACTIVE" : "PENDING"),
       detail: ridm ? `RIDM @ ${ridm.level.toFixed(5)}` : "Waiting for resistance inducement",
       level: ridm?.level ?? null,
     },
     {
-      key: "sidm",
-      label: "4. Support Inducement / Trap (SIDM)",
+      key: "sidm", label: "4. Support Inducement / Trap (SIDM)",
       state: sidm ? "DONE" : (ridm ? "ACTIVE" : "PENDING"),
       detail: sidm ? `SIDM @ ${sidm.level.toFixed(5)}` : "Waiting for support trap",
       level: sidm?.level ?? null,
     },
     {
-      key: "mss",
-      label: "5. MSS + Displacement",
+      key: "mss", label: "5. MSS + Displacement",
       state: mss ? "DONE" : (sidm ? "ACTIVE" : "PENDING"),
       detail: mss ? `Break @ ${mss.level.toFixed(5)} · body ${displacement.body.toFixed(5)}` : "Waiting for displacement close",
       level: mss?.level ?? null,
     },
     {
-      key: "fvg",
-      label: "6. FVG (POI)",
+      key: "fvg", label: "6. FVG (POI)",
       state: fvg ? "DONE" : (mss ? "ACTIVE" : "PENDING"),
       detail: fvg ? `${fvg.low.toFixed(5)} – ${fvg.high.toFixed(5)}` : "Waiting for Fair Value Gap",
       level: fvg ? (fvg.high + fvg.low) / 2 : null,
     },
     {
-      key: "entry",
-      label: "7. Entry (pullback into FVG)",
+      key: "entry", label: "7. Entry (pullback into FVG)",
       state: entry ? "DONE" : (fvg ? "ACTIVE" : "PENDING"),
       detail: entry ? `Entry @ ${entry.price.toFixed(5)}` : "Waiting for pullback",
       level: entry?.price ?? null,
     },
     {
-      key: "target",
-      label: "8. Target (opposite liquidity)",
+      key: "target", label: "8. Target (opposite liquidity)",
       state: target ? (entry ? "DONE" : "ACTIVE") : "PENDING",
       detail: target ? `TP @ ${target.toFixed(5)}` : "—",
       level: target ?? null,
     },
   ];
 
-  // Overall progress
   const doneCount = steps.filter((s) => s.state === "DONE").length;
   const overallState =
-    doneCount === steps.length
-      ? "ALL ALIGNED"
-      : doneCount === 0
-      ? "WAITING"
-      : `STEP ${doneCount}/8`;
+    doneCount === steps.length ? "ALL ALIGNED" :
+    doneCount === 0 ? "WAITING" : `STEP ${doneCount}/8`;
 
   return {
     warming: false,
-    currentPrice,
-    session,
-    rangeHigh,
-    rangeLow,
-    ce,
-    inPremium,
-    sweep,
-    ridm,
-    sidm,
-    mss,
-    displacement,
-    fvg,
-    entry,
-    target,
-    steps,
-    overallState,
+    currentPrice, session,
+    rangeHigh, rangeLow, ce, rangeSource, inPremium,
+    sweep, ridm, sidm, mss, displacement, fvg, entry, target,
+    steps, overallState,
     topPool: topPool?.price ?? null,
     bottomPool: bottomPool?.price ?? null,
   };

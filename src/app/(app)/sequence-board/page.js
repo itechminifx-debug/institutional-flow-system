@@ -203,6 +203,9 @@ export default function SequenceBoardPage() {
                 <p><span className="text-gray-500">Range:</span> <span className="font-mono">{exactPrice(board.rangeLow)} – {exactPrice(board.rangeHigh)}</span></p>
                 <p><span className="text-gray-500">EQ:</span> <span className="font-mono">{exactPrice(board.ce)}</span></p>
                 <p><span className="text-gray-500">Session:</span> <span className={board.session.isKillzone ? "text-green-400 font-bold" : "text-yellow-500"}>{board.session.label}</span></p>
+                {board.rangeSource && (
+                  <p className="text-[10px] text-gray-500">Source: {board.rangeSource}</p>
+                )}
               </div>
             </div>
 

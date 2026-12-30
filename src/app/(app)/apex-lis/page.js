@@ -68,14 +68,8 @@ export default function ApexLisPage() {
     setRunning(true);
 
     if (feed === "mt5") {
-      htfRef.current = subscribeMt5Candles({
-        symbol, timeframe: htfTf, count: 100,
-        onCandles: setHtfCandles, onStatus: setConn,
-      });
-      ltfRef.current = subscribeMt5Candles({
-        symbol, timeframe: ltfTf, count: 300,
-        onCandles: setLtfCandles, onStatus: setConn,
-      });
+      htfRef.current = subscribeMt5Candles({ symbol, timeframe: htfTf, count: 100, onCandles: setHtfCandles, onStatus: setConn });
+      ltfRef.current = subscribeMt5Candles({ symbol, timeframe: ltfTf, count: 300, onCandles: setLtfCandles, onStatus: setConn });
     } else {
       const granHtf = htfTf === "H4" ? 14400 : htfTf === "H1" ? 3600 : 86400;
       const granLtf = ltfTf === "M15" ? 900 : ltfTf === "M5" ? 300 : 60;
@@ -93,12 +87,8 @@ export default function ApexLisPage() {
   const price = ltfCandles.length ? ltfCandles[ltfCandles.length - 1].close : null;
 
   const renderPool = (pool, colorClass) => (
-    <div
-      key={`${pool.type}-${pool.level}-${pool.index}`}
-      className={`flex justify-between items-center text-xs p-1.5 rounded ${
-        pool.swept ? "bg-gray-800/40 text-gray-500" : colorClass
-      }`}
-    >
+    <div key={`${pool.type}-${pool.level}-${pool.index}`}
+      className={`flex justify-between items-center text-xs p-1.5 rounded ${pool.swept ? "bg-gray-800/40 text-gray-500" : colorClass}`}>
       <span className="font-mono">{exactPrice(pool.level)}</span>
       <span className={`font-bold ${pool.swept ? "text-gray-500" : "text-amber-400"}`}>
         {pool.swept ? "SWEPT ✓" : "UNTAPPED"}
@@ -145,27 +135,21 @@ export default function ApexLisPage() {
           <div>
             <label className="block text-xs text-gray-400 mb-1">HTF</label>
             <select value={htfTf} onChange={(e) => setHtfTf(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value="D1">D1</option>
-              <option value="H4">H4</option>
-              <option value="H1">H1</option>
+              <option value="D1">D1</option><option value="H4">H4</option><option value="H1">H1</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs text-gray-400 mb-1">LTF</label>
             <select value={ltfTf} onChange={(e) => setLtfTf(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value="M15">M15</option>
-              <option value="M5">M5</option>
-              <option value="M1">M1</option>
+              <option value="M15">M15</option><option value="M5">M5</option><option value="M1">M1</option>
             </select>
           </div>
 
           <div>
             <label className="block text-xs text-gray-400 mb-1">Range Candles</label>
             <select value={rangeCandles} onChange={(e) => setRangeCandles(Number(e.target.value))} className="w-full px-3 py-2 rounded-lg bg-black border border-gray-700 text-sm">
-              <option value={1}>1 Candle</option>
-              <option value={2}>2 Candles</option>
-              <option value={3}>3 Candles</option>
+              <option value={1}>1</option><option value={2}>2</option><option value={3}>3</option>
             </select>
           </div>
 
@@ -206,6 +190,9 @@ export default function ApexLisPage() {
                     <div className="flex justify-between"><span className="text-blue-400">Equilibrium</span><span className="font-mono text-blue-300">{exactPrice(evaluation.ce)}</span></div>
                     <div className="flex justify-between"><span className="text-green-400">Range Low</span><span className="font-mono text-green-300">{exactPrice(evaluation.rangeLow)}</span></div>
                   </div>
+                  {evaluation.rangeSource && (
+                    <p className="text-[10px] text-gray-500 mt-2">Source: {evaluation.rangeSource}</p>
+                  )}
                 </div>
 
                 <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl space-y-2 text-xs">
@@ -266,7 +253,6 @@ export default function ApexLisPage() {
                   </div>
                 </div>
 
-                {/* REJECTION BLOCKS PANEL */}
                 <div className="p-4 bg-gray-900 border border-orange-900/40 rounded-xl">
                   <h3 className="text-sm font-bold text-orange-400">🧱 Rejection Blocks (RB / Twin RB)</h3>
                   {evaluation.rejectionBlocks.length === 0 ? (
@@ -283,9 +269,7 @@ export default function ApexLisPage() {
                             {b.type === "BEARISH_RB" ? "🔻" : "🔼"} {exactPrice(b.type === "BEARISH_RB" ? b.wickHigh : b.wickLow)}
                             <span className="ml-2 text-gray-500">→ {exactPrice(b.type === "BEARISH_RB" ? b.wickLow : b.wickHigh)}</span>
                           </span>
-                          <span className="font-bold text-amber-400">
-                            {b.twin ? "TWIN RB" : "RB"}
-                          </span>
+                          <span className="font-bold text-amber-400">{b.twin ? "TWIN RB" : "RB"}</span>
                         </div>
                       ))}
                     </div>

@@ -1,7 +1,12 @@
 // ============================================================
 // APEX LIS ENGINE — LIQUIDITY + INDUCEMENT + REJECTION BLOCKS
 // Full map: BSL/SSL, ERL/IRL, DOL, Sweep, IDM, MSS, FVG, RB / Twin RB
+// Fixed: candles sorted chronologically; range uses last N closed HTF candles
 // ============================================================
+
+function sortCandles(candles) {
+  return [...candles].sort((a, b) => (a.epoch ?? 0) - (b.epoch ?? 0));
+}
 
 function getSession(epoch) {
   const hour = new Date(epoch * 1000).getUTCHours();
@@ -80,13 +85,6 @@ function buildFullLiquidityMap(ltfSwings, ltf, rangeHigh, rangeLow, currentPrice
   };
 }
 
-// ------------------------------------------------------------
-// REJECTION BLOCKS (RB) — prominent wicks
-// body = |close - open|, upperWick = high - max(open,close)
-// A candle is a Bearish RB if upperWick > body * ratio
-// A candle is a Bullish RB if lowerWick > body * ratio
-// Twin RB = two nearby candles with prominent wicks in the same direction
-// ------------------------------------------------------------
 function detectRejectionBlocks(candles, ratio = 1.5, minWickFrac = 0.45) {
   const blocks = [];
   if (!Array.isArray(candles) || candles.length < 3) return blocks;
@@ -104,34 +102,23 @@ function detectRejectionBlocks(candles, ratio = 1.5, minWickFrac = 0.45) {
     const upperWick = c.high - Math.max(c.open, c.close);
     const lowerWick = Math.min(c.open, c.close) - c.low;
 
-    // Bearish RB (upper rejection)
     if (upperWick > body * ratio && upperWick / range > minWickFrac) {
       blocks.push({
-        type: "BEARISH_RB",
-        index: i,
-        epoch: c.epoch,
-        wickHigh: c.high,
-        wickLow: Math.max(c.open, c.close),
-        close: c.close,
-        strength: upperWick / range,
+        type: "BEARISH_RB", index: i, epoch: c.epoch,
+        wickHigh: c.high, wickLow: Math.max(c.open, c.close),
+        close: c.close, strength: upperWick / range,
       });
     }
 
-    // Bullish RB (lower rejection)
     if (lowerWick > body * ratio && lowerWick / range > minWickFrac) {
       blocks.push({
-        type: "BULLISH_RB",
-        index: i,
-        epoch: c.epoch,
-        wickHigh: Math.min(c.open, c.close),
-        wickLow: c.low,
-        close: c.close,
-        strength: lowerWick / range,
+        type: "BULLISH_RB", index: i, epoch: c.epoch,
+        wickHigh: Math.min(c.open, c.close), wickLow: c.low,
+        close: c.close, strength: lowerWick / range,
       });
     }
   }
 
-  // Mark Twin RBs (two blocks within 3 candles and similar direction)
   for (let i = 0; i < blocks.length; i++) {
     const a = blocks[i];
     if (a.twin) continue;
@@ -139,21 +126,23 @@ function detectRejectionBlocks(candles, ratio = 1.5, minWickFrac = 0.45) {
       const b = blocks[j];
       if (b.twin) continue;
       if (a.type === b.type && Math.abs(a.index - b.index) <= 3) {
-        a.twin = true;
-        b.twin = true;
-        a.twinWith = b.index;
-        b.twinWith = a.index;
+        a.twin = true; b.twin = true;
+        a.twinWith = b.index; b.twinWith = a.index;
         break;
       }
     }
   }
 
-  return blocks.slice(-25); // latest 25 blocks
+  return blocks.slice(-25);
 }
 
 export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
-  const htf = (htfCandles || []).filter((c) => c && c.high != null && c.low != null && c.close != null);
-  const ltf = (ltfCandles || []).filter((c) => c && c.high != null && c.low != null && c.close != null);
+  const htf = sortCandles((htfCandles || []).filter(
+    (c) => c && c.high != null && c.low != null && c.close != null
+  ));
+  const ltf = sortCandles((ltfCandles || []).filter(
+    (c) => c && c.high != null && c.low != null && c.close != null
+  ));
 
   if (htf.length < 20 || ltf.length < 50) {
     return { warming: true, reason: "Warming up: Need more HTF and LTF candles." };
@@ -163,7 +152,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   const currentPrice = last.close;
   const session = getSession(last.epoch || Math.floor(Date.now() / 1000));
 
-  // ① DEALING RANGE (closed HTF candles)
+  // ── Range: last N CLOSED HTF candles (drop forming candle) ──
   const closedHtf = htf.slice(0, htf.length - 1);
   const group = closedHtf.slice(-rangeCandles);
   if (group.length < rangeCandles) {
@@ -171,11 +160,12 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   }
   const rangeHigh = Math.max(...group.map((c) => c.high));
   const rangeLow = Math.min(...group.map((c) => c.low));
+  const rangeSource = `HTF last ${rangeCandles} closed candle${rangeCandles > 1 ? "s" : ""}`;
   const ce = (rangeHigh + rangeLow) / 2;
   const inPremium = currentPrice > ce;
   const inDiscount = currentPrice < ce;
 
-  // ② BIAS
+  // ── Bias ──
   const htfSwings = findSwings(htf, 2);
   let bias = "NEUTRAL";
   if (htfSwings.highs.length >= 2 && htfSwings.lows.length >= 2) {
@@ -187,16 +177,16 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     else if (lastH < prevH && lastL < prevL) bias = "BEARISH";
   }
 
-  // ③ FULL LIQUIDITY MAP
+  // ── Full liquidity map ──
   const ltfSwings = findSwings(ltf, 2);
   const liquidityMap = buildFullLiquidityMap(ltfSwings, ltf, rangeHigh, rangeLow, currentPrice);
 
-  // ③b REJECTION BLOCKS
+  // ── Rejection Blocks ──
   const rejectionBlocks = detectRejectionBlocks(ltf, 1.5, 0.45);
   const latestBearRB = [...rejectionBlocks].reverse().find((b) => b.type === "BEARISH_RB") || null;
   const latestBullRB = [...rejectionBlocks].reverse().find((b) => b.type === "BULLISH_RB") || null;
 
-  // ④ DOL — nearest UNTAPPED ERL in bias direction
+  // ── DOL = nearest UNTAPPED ERL in bias direction ──
   let dol = null;
   if (bias === "BULLISH") {
     const erlAbove = liquidityMap.bsl.erl.filter((p) => !p.swept && p.level > currentPrice);
@@ -210,12 +200,12 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     return {
       warming: false, ready: false, state: "NO_DOL",
       reason: "No untapped external liquidity (DOL) in the bias direction.",
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
   }
 
-  // ⑤ DOL SWEEP — M15 wick past + close back inside
+  // ── DOL sweep on M15 (close-back-inside) ──
   let dolSweep = null;
   for (let i = ltf.length - 2; i > ltf.length - 40 && i > 1; i--) {
     const c = ltf[i];
@@ -234,20 +224,19 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_DOL_SWEEP",
       reason: `DOL (${dol.type} @ ${dol.level}) identified. Waiting for M15 close-back-inside sweep.`,
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       dol, liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
   }
 
-  // ⑥ IDM in correct zone
+  // ── IDM in correct zone ──
   let idm = null;
   if (dolSweep.side === "bearish") {
     for (let i = ltf.length - 2; i > dolSweep.index + 1; i--) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.high > a.high && b.high > c.high && b.high > ce) {
-        idm = { level: b.high, index: i, type: "RIDM" };
-        break;
+        idm = { level: b.high, index: i, type: "RIDM" }; break;
       }
     }
   } else {
@@ -255,8 +244,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
       const a = ltf[i - 1], b = ltf[i], c = ltf[i + 1];
       if (!a || !b || !c) continue;
       if (b.low < a.low && b.low < c.low && b.low < ce) {
-        idm = { level: b.low, index: i, type: "SIDM" };
-        break;
+        idm = { level: b.low, index: i, type: "SIDM" }; break;
       }
     }
   }
@@ -265,12 +253,12 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_IDM",
       reason: "DOL swept & confirmed. Waiting for IDM in the correct zone.",
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       dol, dolSweep, liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
   }
 
-  // ⑦ MSS + FVG
+  // ── MSS + FVG ──
   let mss = null, fvg = null;
   if (dolSweep.side === "bearish") {
     const lowsBefore = ltfSwings.lows.filter((l) => l.index < dolSweep.index && l.index > dolSweep.index - 20);
@@ -280,8 +268,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
         mss = { index: i, level: refLow };
         for (let j = i; j < Math.min(i + 5, ltf.length); j++) {
           if (j >= 2 && ltf[j] && ltf[j - 2] && ltf[j - 2].low > ltf[j].high) {
-            fvg = { high: ltf[j - 2].low, low: ltf[j].high };
-            break;
+            fvg = { high: ltf[j - 2].low, low: ltf[j].high }; break;
           }
         }
         break;
@@ -295,8 +282,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
         mss = { index: i, level: refHigh };
         for (let j = i; j < Math.min(i + 5, ltf.length); j++) {
           if (j >= 2 && ltf[j] && ltf[j - 2] && ltf[j - 2].high < ltf[j].low) {
-            fvg = { high: ltf[j].low, low: ltf[j - 2].high };
-            break;
+            fvg = { high: ltf[j].low, low: ltf[j - 2].high }; break;
           }
         }
         break;
@@ -308,23 +294,23 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_MSS",
       reason: "IDM found. Waiting for MSS with displacement FVG.",
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       dol, dolSweep, idm, liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
   }
 
-  // ⑧ PULLBACK
+  // ── Pullback ──
   const pullbackHit = dolSweep.side === "bearish" ? currentPrice >= fvg.low : currentPrice <= fvg.high;
   if (!pullbackHit) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_PULLBACK",
       reason: `MSS + FVG confirmed. Waiting for pullback into FVG (${fvg.low} - ${fvg.high}).`,
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       dol, dolSweep, idm, mss, fvg, liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
   }
 
-  // ⑨ SIGNAL — SL beyond RB wick / sweep extreme
+  // ── Signal ──
   const rangeSize = rangeHigh - rangeLow;
   const buffer = rangeSize * 0.1;
 
@@ -359,7 +345,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
     return {
       warming: false, ready: false, state: "WAITING_FOR_KILLZONE",
       reason: "Setup aligned, but outside killzone. Wait for London or NY AM.",
-      rangeHigh, rangeLow, ce, bias, inPremium, inDiscount,
+      rangeHigh, rangeLow, ce, rangeSource, bias, inPremium, inDiscount,
       dol, dolSweep, idm, mss, fvg, rbUsed,
       liquidityMap, rejectionBlocks, latestBearRB, latestBullRB, session, rangeCandles,
     };
@@ -368,7 +354,7 @@ export function evaluateApexLis({ htfCandles, ltfCandles, rangeCandles = 1 }) {
   return {
     warming: false, ready: true, state: "SIGNAL_READY",
     bias, inPremium, inDiscount, session,
-    rangeHigh, rangeLow, ce,
+    rangeHigh, rangeLow, ce, rangeSource,
     dol, dolSweep, liquidityMap, idm, mss, fvg,
     rejectionBlocks, latestBearRB, latestBullRB, rbUsed,
     rangeCandles,
