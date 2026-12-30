@@ -187,6 +187,7 @@ const GROUPS = [
       { href: "/sr-flip", label: "SR Flip Bot" },
       { href: "/apex-lis", label: "Apex LIS Bot" },
       { href: "/idm-detector", label: "IDM Detector" },
+     { href: "/sequence-board", label: "Sequence Board" },
       { href: "/oracle-master", label: "Oracle Master AI" },
       { href: "/forex-scanner", label: "Forex Scanner" },
     ],
